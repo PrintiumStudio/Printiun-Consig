@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 import urllib.request
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 
 root = pathlib.Path(__file__).resolve().parents[1]
@@ -69,12 +71,22 @@ def supply_chain():
                 advisory=v["id"]
                 findings.add(advisory)
                 print("PC01_ADVISORY",query["package"]["name"],query["version"],advisory,flush=True)
-                for affected in v.get("affected",[]):
+    # OSV querybatch returns abbreviated advisory records; fetch full details by ID.
+    def fetch_advisory(advisory):
+        url="https://api.osv.dev/v1/vulns/"+urllib.parse.quote(advisory,safe="")
+        with urllib.request.urlopen(url,timeout=30) as response:
+            detail=json.load(response)
+        require(detail.get("id")==advisory,"advisory response ID mismatch")
+        return detail
+    if findings:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for detail in pool.map(fetch_advisory,sorted(findings)):
+                for affected in detail.get("affected",[]):
                     pkg=affected.get("package",{})
-                    if pkg.get("ecosystem")!="Maven" or pkg.get("name")!=query["package"]["name"]:
+                    if pkg.get("ecosystem")!="Maven":
                         continue
                     fixes=sorted({event["fixed"] for version_range in affected.get("ranges",[]) for event in version_range.get("events",[]) if "fixed" in event})
-                    print("PC01_ADVISORY_FIXES",advisory,query["package"]["name"],json.dumps(fixes),flush=True)
+                    print("PC01_ADVISORY_FIXES",detail["id"],pkg.get("name"),json.dumps(fixes),flush=True)
     require(not findings,"OSV reported known advisories: "+str(sorted(findings)))
     print("OSV Maven check: no advisories returned; ecosystem coverage is not exhaustive")
 
