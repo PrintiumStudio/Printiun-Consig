@@ -129,11 +129,23 @@ class PhotoStore(context: Context, private val db: ConsignDatabase) {
         val bytes=source.readBytes()
         require(PhotoPolicy.digest(bytes)==photo.sha256)
         val target=file(photo.relativePath)
-        if(target.exists()){require(original(photo).contentEquals(bytes));return}
-        val tmp=File.createTempFile("stage-",".tmp",directory())
+        val dir=directory()
+        // Ensure the catalog directory entry and every photo entry are durable
+        // before any restored Room row may refer to these files.
+        BackupStorage.syncDirectory(app.filesDir.canonicalFile)
+        if(target.exists()){
+            require(original(photo).contentEquals(bytes))
+            val fd=android.system.Os.open(target.absolutePath,android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_NOFOLLOW,0)
+            try{android.system.Os.fsync(fd)}finally{android.system.Os.close(fd)}
+            BackupStorage.syncDirectory(dir)
+            return
+        }
+        val tmp=File.createTempFile("stage-",".tmp",dir)
         try{
             FileOutputStream(tmp).use{it.write(bytes);it.fd.sync()}
-            check(tmp.renameTo(target));BackupStorage.syncDirectory(directory());require(original(photo).contentEquals(bytes))
+            check(tmp.renameTo(target))
+            BackupStorage.syncDirectory(dir)
+            require(original(photo).contentEquals(bytes))
         }finally{tmp.delete()}
     }
     suspend fun cleanup(now:Long=System.currentTimeMillis())=mutex.withLock {

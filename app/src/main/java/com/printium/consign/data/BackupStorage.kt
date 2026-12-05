@@ -63,10 +63,17 @@ class BackupStorage(context:Context,private val transport:BackupTransport=SafBac
     }
     companion object{
         fun syncDirectory(dir:File){
-            require(dir.isDirectory&&!Files.isSymbolicLink(dir.toPath())&&dir.canonicalFile==dir.absoluteFile)
-            val fd=Os.open(dir.absolutePath,OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW,0)
+            // Android can expose app-private directories through equivalent ancestor paths
+            // (/data/data and /data/user/0). Callers validate their private parent.
+            // Reject a symlink at the directory itself and verify the opened inode.
+            val original=Os.lstat(dir.absolutePath)
+            require(OsConstants.S_ISDIR(original.st_mode)&&!Files.isSymbolicLink(dir.toPath()))
+            val resolved=dir.canonicalFile
+            require(resolved.isDirectory&&!Files.isSymbolicLink(resolved.toPath()))
+            val fd=Os.open(resolved.absolutePath,OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW,0)
             try{
-                require(OsConstants.S_ISDIR(Os.fstat(fd).st_mode))
+                val opened=Os.fstat(fd)
+                require(OsConstants.S_ISDIR(opened.st_mode)&&opened.st_dev==original.st_dev&&opened.st_ino==original.st_ino)
                 Os.fsync(fd)
             }finally{Os.close(fd)}
         }

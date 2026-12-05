@@ -21,7 +21,32 @@ class RestoreIntegrityTest{
 
     @Test fun PC06I31Roundtrip(){runBlocking{
         h.populate();val (u,r)=h.export();val new=Pc06Harness()
-        try{new.init();val target=new.uri("incoming.pcbackup");h.file(u).copyTo(new.file(target));val s=new.inspect(target);val safe=new.backup.safety(s,new.uri("safety.pcbackup"),new.pass());assertTrue(new.backup.restore(s,safe,"RESTAURAR"));val actual=new.fingerprint();assertEquals(r.digest,actual.digest);assertEquals(14,actual.tables.size);assertEquals(2,actual.photos.size)}finally{new.cleanup()}
+        try{
+            new.init()
+            val real=File(new.context.filesDir,"directory-sync").apply{check(mkdir())}
+            // Verify the actual private path as well as its canonical spelling.
+            BackupStorage.syncDirectory(real)
+            BackupStorage.syncDirectory(real.canonicalFile)
+            val link=File(new.context.filesDir,"directory-link")
+            android.system.Os.symlink(real.absolutePath,link.absolutePath)
+            try{assertThrows(IllegalArgumentException::class.java){BackupStorage.syncDirectory(link)}}finally{check(link.delete())}
+            val target=new.uri("incoming.pcbackup")
+            h.file(u).copyTo(new.file(target))
+            val s=new.inspect(target)
+            val expectedPhotos=s.manifest.photos.associate{it.name to File(s.dir,it.name).readBytes()}
+            val safe=new.backup.safety(s,new.uri("safety.pcbackup"),new.pass())
+            assertTrue(new.backup.restore(s,safe,"RESTAURAR"))
+            val actual=new.fingerprint()
+            assertEquals(r.digest,actual.digest)
+            assertEquals(14,actual.tables.size)
+            assertEquals(2,actual.photos.size)
+            actual.photos.forEach{e->
+                val restored=new.photos.exclusive{new.photos.original(Photo("unused",e.name,"image/jpeg",e.hash))}
+                assertArrayEquals(expectedPhotos.getValue(e.name),restored)
+            }
+            assertTrue(new.backup.startup())
+            assertEquals(r.digest,new.fingerprint().digest)
+        }finally{new.cleanup()}
     }}
     @Test fun PC06I32Replace(){runBlocking{val (s,b,d)=h.prepare();assertNotNull(h.dao.productBySku("AFTER"));assertTrue(h.backup.restore(s,b,"RESTAURAR"));assertNull(h.dao.productBySku("AFTER"));assertEquals(d,h.fingerprint().digest)}}
     @Test fun PC06I33Replay(){runBlocking{val (s,b,d)=h.prepare();val original=h.dao.audit("fixture-pay")!!.resultRef;assertTrue(h.backup.restore(s,b,"RESTAURAR"));val set=h.dao.audit("close")!!.resultRef;val replay=h.core.recordPayment("fixture-pay",set,100,"CASH");assertEquals(OperationResult.Success(original,true),replay);assertEquals(d,h.fingerprint().digest)}}
