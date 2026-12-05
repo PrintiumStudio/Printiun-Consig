@@ -270,6 +270,38 @@ def review_candidate(old_metadata,old_lock):
     require(not failures,"New artifact provenance unresolved: "+str(failures))
     print("PC01_CANDIDATE_PROVENANCE_VERIFIED",len(new.keys()-old.keys()),flush=True)
 
+def deny_superseded():
+    # Remove authorization for exact vulnerable artifacts, not alerts.
+    # This is a candidate only. A clean strict replay MUST reject any access to them.
+    denied={
+        ("com.google.guava","guava","33.3.1-jre"),
+        ("org.apache.commons","commons-compress","1.21"),
+        ("org.apache.commons","commons-lang3","3.14.0"),
+        ("org.apache.httpcomponents","httpclient","4.5.6"),
+        ("org.bouncycastle","bcpkix-jdk18on","1.79"),
+        ("org.bouncycastle","bcprov-jdk18on","1.79"),
+    }
+    lock=(root/generated[1]).read_text()
+    locked={tuple(x.split("=",1)[0].split(":")) for x in lock.splitlines() if x.count(":")>=2 and "=" in x and not x.startswith("#")}
+    require(not denied & locked,"Vulnerable coordinate still in app lock: "+str(denied & locked))
+    path=root/generated[0]
+    original=path.read_text()
+    seen=set()
+    def remove(match):
+        key=match.group(1),match.group(2),match.group(3)
+        if key not in denied:
+            return match.group(0)
+        seen.add(key)
+        print("PC01_DENIED_ARTIFACT",":".join(key),flush=True)
+        return ""
+    updated=re.sub(r'(?m)^ +<component group="([^"]+)" name="([^"]+)" version="([^"]+)">[\s\S]*?</component>\n',remove,original)
+    root_xml=ET.fromstring(updated)
+    require(any(e.tag.split("}")[-1]=="verify-metadata" and e.text=="true" for e in root_xml.iter()),"POM verification must remain enabled")
+    require(not any(e.tag.split("}")[-1] in ("trusted-artifact","ignored-key") for e in root_xml.iter()),"Unexpected trust bypass")
+    require(not any((c.get("group"),c.get("name"),c.get("version")) in denied for c in root_xml.iter() if c.tag.split("}")[-1]=="component"),"Denied coordinate remained authorized")
+    path.write_text(updated)
+    print("PC01_DENIAL_CANDIDATE",len(seen),"requires clean strict replay",flush=True)
+
 if __name__=="__main__":
     mode=sys.argv[1]
     if mode=="source": source()
@@ -277,5 +309,6 @@ if __name__=="__main__":
     elif mode=="offline": offline()
     elif mode=="provenance": provenance()
     elif mode=="review-candidate": review_candidate(sys.argv[2],sys.argv[3])
+    elif mode=="deny-superseded": deny_superseded()
     elif mode=="junit": junit(sys.argv[2],int(sys.argv[3]))
     else: raise SystemExit("Unknown mode")

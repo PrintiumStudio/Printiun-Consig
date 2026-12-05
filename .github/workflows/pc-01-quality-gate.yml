@@ -34,7 +34,7 @@ jobs:
       - run: python3 scripts/verify-pc01.py strict
   build-lint-unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - name: Checkout exact public SHA-256 commit
         shell: bash
@@ -111,9 +111,13 @@ jobs:
           # Known Kotlin multiplatform lock state can be stale after --write-locks.
           # Targeted regeneration only; keep verification strict and review the actual delta.
           ./gradlew --no-daemon --dependency-verification strict --update-locks org.jetbrains.kotlin:kotlin-stdlib-common :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
+          python3 scripts/verify-pc01.py deny-superseded
           python3 scripts/verify-pc01.py review-candidate "$RUNNER_TEMP/pc01-original.xml" "$RUNNER_TEMP/pc01-original.lock"
-          # Strict replay: no lock or metadata generation, no disabled verification.
-          ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
+          # A fresh cache proves denied artifacts cannot be silently reused.
+          # No metadata generation, no lock updates, no trust overrides.
+          export GRADLE_USER_HOME="$RUNNER_TEMP/pc01-clean-gradle"
+          ./gradlew --no-daemon --dependency-verification strict clean buildEnvironment :app:buildEnvironment :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
+          git diff --stat -- app/gradle.lockfile gradle/verification-metadata.xml
           python3 scripts/verify-pc01.py junit app/build/test-results/testDebugUnitTest 36
           echo "PC01_SECURITY_CANDIDATE_REPLAYED"
           # Candidate still requires review and commit; original strict step remains failed.
@@ -208,7 +212,7 @@ jobs:
           if [[ ! -s app/gradle.lockfile || ! -s gradle/verification-metadata.xml ]]; then
             args+=(--write-locks --write-verification-metadata sha256)
           fi
-          ./gradlew --no-daemon "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies
+          ./gradlew --no-daemon "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies || ./gradlew --no-daemon --refresh-dependencies "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies
       - name: Stop idle Gradle processes before emulator
         run: ./gradlew --stop
       - name: Run on emulator without network

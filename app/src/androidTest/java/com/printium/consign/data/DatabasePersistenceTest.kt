@@ -46,7 +46,14 @@ class DatabasePersistenceTest {
     @Test fun schemaVersionOneAndPrivateFile() { runBlocking {
         CoreRepository(db).initialize()
         val version=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){ db.openHelper.readableDatabase.version }
-        assertEquals(1,version); assertTrue(context.getDatabasePath(name).exists())
-        assertTrue(context.getDatabasePath(name).canonicalPath.startsWith(context.applicationInfo.dataDir+"/"))
+        assertEquals(1,version)
+        val database = context.getDatabasePath(name).canonicalFile
+        val dataDir = java.io.File(context.applicationInfo.dataDir).canonicalFile
+        assertTrue("Database file must exist", database.isFile)
+        assertTrue("Database must stay inside canonical private app data directory",
+            database.path.startsWith(dataDir.path + java.io.File.separator))
+        val stat = android.system.Os.stat(database.path)
+        assertEquals("Database owner must be application UID", android.os.Process.myUid(), stat.st_uid)
+        assertEquals("Database must not grant permissions to other users", 0, stat.st_mode and 7)
     } }
 }
