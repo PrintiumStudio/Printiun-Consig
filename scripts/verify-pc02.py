@@ -86,6 +86,48 @@ def lock_by_config(text):
             if cfg:result.setdefault(cfg,set()).add(coord)
     return result
 
+
+OBSOLETE={"kotlinBouncyCastleConfiguration","swiftExportClasspathResolvable"}
+def prove_absent(path):
+    rows=pathlib.Path(path).read_text().splitlines()
+    require(rows and all(len(x.split("|"))==3 for x in rows),"invalid live Gradle inventory")
+    require(any(x.startswith(":app|project|") for x in rows),"app configuration inventory missing")
+    require(any(x.startswith(":|buildscript|") for x in rows),"root buildscript inventory missing")
+    require(any(x.startswith(":app|buildscript|") for x in rows),"app buildscript inventory missing")
+    found={x.rsplit("|",1)[1] for x in rows}
+    require(not OBSOLETE & found,"obsolete names still exist; must resolve actual tooling")
+    print("PC02_OBSOLETE_CONFIGS_PROVEN_ABSENT",sorted(OBSOLETE),flush=True)
+
+def reconcile_lock(inventory):
+    prove_absent(inventory)
+    path=root/generated[1]
+    original=path.read_text()
+    before=lock_by_config(original)
+    require(OBSOLETE<=before.keys(),"expected legacy configurations absent from old lock")
+    lines=[]
+    for line in original.splitlines(keepends=True):
+        if line.startswith("#") or "=" not in line:
+            lines.append(line);continue
+        raw=line.rstrip("\r\n")
+        ending=line[len(raw):]
+        coord,config=raw.split("=",1)
+        cfgs=config.split(",")
+        kept=[c for c in cfgs if c not in OBSOLETE]
+        if kept:
+            lines.append(coord+"="+",".join(kept)+ending)
+        elif coord=="empty":
+            lines.append("empty="+ending)
+    candidate="".join(lines)
+    after=lock_by_config(candidate)
+    require(after=={k:v for k,v in before.items() if k not in OBSOLETE},"unrelated lock membership changed")
+    path.write_text(candidate)
+    print("PC02_LOCK_RECONCILED",sha(generated[1]),flush=True)
+
+def active_tooling_lock(inventory):
+    prove_absent(inventory)
+    lock=lock_by_config((root/generated[1]).read_text())
+    require(not OBSOLETE & lock.keys(),"proven obsolete tooling configurations still locked")
+
 def candidate(old_metadata,old_lock):
     security_metadata()
     # Reuse the exact previously proven independent artifact provenance routine.
@@ -99,8 +141,10 @@ def candidate(old_metadata,old_lock):
     for cfg in (before.keys()|after.keys())-target:
         require(before.get(cfg,set())==after.get(cfg,set()),"unrelated lock configuration changed: "+cfg)
     for cfg in sorted(target):
-        require(after.get(cfg),"tooling lock configuration missing: "+cfg)
-        print("PC02_TOOLING_LOCK_DELTA",cfg,"removed",sorted(before.get(cfg,set())-after[cfg]),"added",sorted(after[cfg]-before.get(cfg,set())),flush=True)
+        require(cfg not in after,"obsolete configuration remains in lock: "+cfg)
+        print("PC02_TOOLING_LOCK_DELTA",cfg,"removed",sorted(before.get(cfg,set())),"added",[],flush=True)
+    require(pathlib.Path(old_metadata).read_bytes()==(root/generated[0]).read_bytes(),"unexpected verification metadata change for absent configurations")
+    prove_absent(root/"app/build/reports/pc02-tooling-configurations.txt")
     forbidden={"io.opentelemetry:opentelemetry-api:1.41.0","org.bouncycastle:bcpg-jdk18on:1.80","org.bouncycastle:bcpkix-jdk18on:1.80","org.bouncycastle:bcprov-jdk18on:1.80.2"}
     require(not forbidden & set().union(*after.values()),"old vulnerable locks still present")
     generated_schema()
@@ -179,6 +223,8 @@ if __name__=="__main__":
     if mode=="source":source()
     elif mode=="strict":supply_chain()
     elif mode=="generated":generated_schema()
+    elif mode=="reconcile-lock":reconcile_lock(sys.argv[2])
+    elif mode=="tooling-lock":active_tooling_lock(sys.argv[2])
     elif mode=="review-candidate":candidate(sys.argv[2],sys.argv[3])
     elif mode=="candidate-audit":supply_chain(True)
     elif mode=="junit":junit(sys.argv[2],int(sys.argv[3]))
