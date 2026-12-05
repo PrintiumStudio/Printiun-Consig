@@ -95,6 +95,30 @@ jobs:
         run: |
           ./gradlew --no-daemon :app:dependencyInsight --configuration debugRuntimeClasspath --dependency kotlin-stdlib-common --stacktrace || echo "Dependency insight could not resolve; original failure remains."
           find build/reports/dependency-verification -type f -name '*.html' -print 2>/dev/null || true
+      - name: Generate targeted lock repair candidate with strict verification
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp app/gradle.lockfile "$RUNNER_TEMP/pc01-original.lock"
+          # Regenerate only the stale module; no automatic version updates or verification override.
+          # This is evidence for a later reviewed commit, not a successful strict gate.
+          ./gradlew --no-daemon --update-locks org.jetbrains.kotlin:kotlin-stdlib-common :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest
+          python3 scripts/verify-pc01.py junit app/build/test-results/testDebugUnitTest 36
+          python3 - "$RUNNER_TEMP/pc01-original.lock" <<'PY'
+          import pathlib,sys
+          def versions(path):
+              return {line.split('=',1)[0] for line in pathlib.Path(path).read_text().splitlines() if line.count(':')>=2 and '=' in line and not line.startswith('#')}
+          old=versions(sys.argv[1]); new=versions('app/gradle.lockfile')
+          print('PC01_LOCK_COORDINATE_ADDITIONS',sorted(new-old))
+          print('PC01_LOCK_COORDINATE_REMOVALS',sorted(old-new))
+          if new-old:
+              raise SystemExit('New coordinate/version in lock candidate: requires explicit approval')
+          if any(not item.startswith('org.jetbrains.kotlin:kotlin-stdlib-common:') for item in old-new):
+              raise SystemExit('Unexpected coordinate removal: requires review')
+          PY
+          git diff --stat -- app/gradle.lockfile
+          # The failed strict compile step is still failed. Candidate is never committed by CI.
       - name: Candidate generated files (review required)
         if: always()
         run: |

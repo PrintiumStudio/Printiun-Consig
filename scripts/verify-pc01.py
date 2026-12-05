@@ -69,6 +69,12 @@ def supply_chain():
                 advisory=v["id"]
                 findings.add(advisory)
                 print("PC01_ADVISORY",query["package"]["name"],query["version"],advisory,flush=True)
+                for affected in v.get("affected",[]):
+                    pkg=affected.get("package",{})
+                    if pkg.get("ecosystem")!="Maven" or pkg.get("name")!=query["package"]["name"]:
+                        continue
+                    fixes=sorted({event["fixed"] for version_range in affected.get("ranges",[]) for event in version_range.get("events",[]) if "fixed" in event})
+                    print("PC01_ADVISORY_FIXES",advisory,query["package"]["name"],json.dumps(fixes),flush=True)
     require(not findings,"OSV reported known advisories: "+str(sorted(findings)))
     print("OSV Maven check: no advisories returned; ecosystem coverage is not exhaustive")
 
