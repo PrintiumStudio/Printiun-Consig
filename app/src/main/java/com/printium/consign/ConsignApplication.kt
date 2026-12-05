@@ -11,5 +11,7 @@ class ConsignApplication : Application() {
     val finance by lazy { FinanceReadRepository(db) }
     val financeJournal by lazy { FinanceOperationJournal(this) }
     val receiptWriter by lazy { ReceiptPdfWriter(this) }
+    val planning by lazy { PlanningReadRepository(db) }
+    val planningJournal by lazy { PlanningOperationJournal(this) }
     val photos by lazy { PhotoStore(this,db) }
 }

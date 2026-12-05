@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
                 CatalogViewModel::class.java->CatalogViewModel(app.repository,app.catalog,app.photos) as T
                 OperationsViewModel::class.java->OperationsViewModel(app.repository,app.operations) as T
                 FinanceViewModel::class.java->FinanceViewModel(app.repository,app.finance,app.financeJournal,app.receiptWriter) as T
+                PlanningViewModel::class.java->PlanningViewModel(app.repository,app.planning,app.planningJournal) as T
                 else->error("Unknown ViewModel")
             }
         }
@@ -41,6 +42,8 @@ class MainActivity : ComponentActivity() {
                 val model:CatalogViewModel=viewModel(factory=factory)
                 val operations:OperationsViewModel=viewModel(factory=factory)
                 val finance:FinanceViewModel=viewModel(factory=factory)
+                val planning:PlanningViewModel=viewModel(factory=factory)
+                val ps by planning.state.collectAsStateWithLifecycle()
                 val fs by finance.state.collectAsStateWithLifecycle()
                 val os by operations.state.collectAsStateWithLifecycle()
                 val state by model.state.collectAsStateWithLifecycle()
@@ -49,6 +52,11 @@ class MainActivity : ComponentActivity() {
                 var selected by rememberSaveable{mutableStateOf<String?>(null)}
                 var merchantId by rememberSaveable{mutableStateOf("")}
                 var standId by rememberSaveable{mutableStateOf("")}
+                var planningStand by rememberSaveable{mutableStateOf("")}
+                var planningReturn by rememberSaveable{mutableStateOf("planning")}
+                fun planningHome(){planning.home();route="planning"}
+                fun planningSelect(id:String){planningStand=id;planning.stand(id){route="replenish"}}
+                fun planningPreview(r:com.printium.consign.domain.PlanRequest){planningReturn=route;planning.preview(r){route="planReview"}}
                 var financeVisit by rememberSaveable{mutableStateOf("")}
                 fun financeList(){finance.list();route="finance"}
                 fun financeSelect(id:String){financeVisit=id;finance.select(id){closed->route=if(closed)"financeDetail" else "count"}}
@@ -64,26 +72,36 @@ class MainActivity : ComponentActivity() {
                         "delivery"->if(os.options.isEmpty())operations.deliveryOptions()
                         "finance"->finance.list(fs.filter)
                         "count","financeReview","financeDetail","payment","receipt"->if(financeVisit.isNotBlank()&&fs.draft==null&&fs.detail==null)financeSelect(financeVisit)
+                        "planning","ranking","production","planHistory","planReview"->{planningHome()}
+                        "replenish","rotation"->if(planningStand.isNotBlank())planningSelect(planningStand)else planningHome()
                         "agenda"->if(os.schedule.isEmpty())operations.schedule(page)
                     }
                 }
                 LaunchedEffect(selected){if(selected!=null && state.selectedId!=selected)model.select(requireNotNull(selected))}
-                fun back(){if(!state.busy&&!os.busy&&!fs.busy){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";"financeReview"->"count";"payment","receipt"->"financeDetail";"count","financeDetail"->"finance";else->"home"}}}
-                BackHandler(route!="home"&&!state.busy&&!os.busy&&!fs.busy){back()}
+                fun back(){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";"financeReview"->"count";"payment","receipt"->"financeDetail";"count","financeDetail"->"finance";"planReview"->planningReturn;"ranking","replenish","rotation","production","planHistory"->"planning";else->"home"}}}
+                BackHandler(route!="home"&&!state.busy&&!os.busy&&!fs.busy&&!ps.busy){back()}
                 Column(Modifier.fillMaxSize().safeDrawingPadding()){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                        TextButton({route="home"},enabled=!state.busy&&!os.busy&&!fs.busy){Text("Início")}
-                        TextButton({tab="catalog";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy){Text("Catálogo")}
-                        TextButton({tab="inventory";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy){Text("Estoque")}
+                        TextButton({route="home"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Início")}
+                        TextButton({tab="catalog";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Catálogo")}
+                        TextButton({tab="inventory";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Estoque")}
+                        TextButton({planningHome()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Planejar")}
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                        TextButton({merchants()},enabled=!state.busy&&!os.busy&&!fs.busy){Text("Comércios")}
-                        TextButton({operations.deliveryOptions();route="delivery"},enabled=!state.busy&&!os.busy&&!fs.busy){Text("Entregas")}
-                        TextButton({financeList()},enabled=!state.busy&&!os.busy&&!fs.busy){Text("Acertos")}
-                        TextButton({page=0;operations.schedule();route="agenda"},enabled=!state.busy&&!os.busy&&!fs.busy){Text("Agenda")}
+                        TextButton({merchants()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Comércios")}
+                        TextButton({operations.deliveryOptions();route="delivery"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Entregas")}
+                        TextButton({financeList()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Acertos")}
+                        TextButton({page=0;operations.schedule();route="agenda"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Agenda")}
                     }
                     Box(Modifier.weight(1f)){
                         when(route){
+                            "planning"->PlanningHomeScreen(ps,{planning.rank();route="ranking"},::planningSelect,{planning.productionProducts();route="production"},{planning.history();route="planHistory"},planning::home,planning::discard,{route="home"})
+                            "ranking"->SalesRankingScreen(ps,{planning.rank(it)},planning::window,{planningHome()})
+                            "replenish"->ReplenishmentScreen(ps,planning::targets,::planningPreview,{route="rotation"},{planningHome()})
+                            "rotation"->RotationScreen(ps,::planningPreview,{route="replenish"})
+                            "production"->ProductionPlanScreen(ps,planning::production,planning::home,::planningPreview,{planningHome()})
+                            "planReview"->ps.preview?.let{p->PlanningReviewScreen(p,ps.busy,ps.message,{planning.confirm(p){route="planHistory"}},{planning.preview(p.request){}},{route=planningReturn})}?:Text("Revise novamente o planejamento.")
+                            "planHistory"->PlanningHistoryScreen(ps,planning::historyDetail,planning::history,{planningHome()})
                             "finance"->SettlementListScreen(fs,finance::list,::financeSelect,finance::discardPending,{route="home"})
                             "count"->fs.draft?.let{d->CountEditorScreen(d,fs.busy,fs.message,{e,t->finance.save(d,e,t)},{finance.review(d.visit.id){route="financeReview"}},{finance.refresh(d,it)},{financeList()})}?:CircularProgressIndicator()
                             "financeReview"->fs.preview?.let{v->SettlementReviewScreen(v,fs.busy,fs.message,{finance.close(v){route="financeDetail"}},{financeSelect(v.draft.visit.id)})}?:CircularProgressIndicator()
@@ -95,7 +113,7 @@ class MainActivity : ComponentActivity() {
                             "merchant"->MerchantDetailScreen(os,{operations.clear();route="merchantEdit"},{active->os.merchant?.let{operations.merchantActive(it,active)}},{operations.clear();route="newStand"},::stand,{merchants()},{page++;operations.merchant(merchantId,page)},{page=maxOf(0,page-1);operations.merchant(merchantId,page)})
                             "merchantEdit"->os.merchant?.let{m->val frozen=rememberSaveable(m.id,saver=listSaver<Merchant,Any>(save={listOf(it.id,it.name,it.contact,it.address,it.commissionBps,it.visitDay,it.active)},restore={Merchant(it[0] as String,it[1] as String,it[2] as String,it[3] as String,it[4] as Int,it[5] as Int,it[6] as Boolean)})){m};MerchantEditorScreen(frozen,os.busy,os.message,{d->operations.saveMerchant(frozen,d){merchant(frozen.id)}},{merchant(frozen.id)})}?:CircularProgressIndicator()
                             "newStand"->StandEditorScreen(null,os.busy,os.message,{d->operations.saveStand(merchantId,null,d){merchant(merchantId)}},{merchant(merchantId)})
-                            "stand"->StandDetailScreen(os,{operations.clear();route="standEdit"},{active->os.stand?.let{operations.standActive(it,active)}},{a,b->os.stand?.let{operations.open(it,a,b)}},operations::cancel,operations::refresh,{os.stand?.let{merchant(it.merchantId)}?:merchants()},{page++;operations.stand(standId,page)},{page=maxOf(0,page-1);operations.stand(standId,page)},::financeSelect)
+                            "stand"->StandDetailScreen(os,{operations.clear();route="standEdit"},{active->os.stand?.let{operations.standActive(it,active)}},{a,b->os.stand?.let{operations.open(it,a,b)}},operations::cancel,operations::refresh,{os.stand?.let{merchant(it.merchantId)}?:merchants()},{page++;operations.stand(standId,page)},{page=maxOf(0,page-1);operations.stand(standId,page)},::financeSelect,::planningSelect)
                             "standEdit"->os.stand?.let{s->val frozen=rememberSaveable(s.id,saver=listSaver<Stand,Any>(save={listOf(it.id,it.merchantId,it.normalizedCode,it.capacity,it.installedDate,it.active)},restore={Stand(it[0] as String,it[1] as String,it[2] as String,it[3] as Long,it[4] as String,it[5] as Boolean)})){s};StandEditorScreen(frozen,os.busy,os.message,{d->operations.saveStand(frozen.merchantId,frozen,d){stand(frozen.id)}},{stand(frozen.id)})}?:CircularProgressIndicator()
                             "delivery"->DeliveryScreen(os,{a,b->operations.preview(a,b)},{p,l,r->operations.deliver(p,l,r){route="home"}},{route="home"},operations::deliveryOptions,operations::preview)
                             "agenda"->VisitScheduleScreen(os,::stand,{route="home"},{page++;operations.schedule(page)},{page=maxOf(0,page-1);operations.schedule(page)})
