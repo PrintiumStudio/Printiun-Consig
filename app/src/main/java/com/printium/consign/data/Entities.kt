@@ -32,14 +32,14 @@ data class StockMovement(@PrimaryKey val id: String, val eventId: String, val pr
 data class StockBalance(val locationId: String, val productId: String, val qty: Long)
 
 @Entity(tableName="visits", foreignKeys=[ForeignKey(entity=Stand::class, parentColumns=["id"], childColumns=["standId"], onDelete=ForeignKey.RESTRICT)], indices=[Index(value=["standId","periodStart","periodEnd"])])
-data class Visit(@PrimaryKey val id: String, val standId: String, val periodStart: String, val periodEnd: String, val status: String, val createdAt: Long, val stockRevision: Long)
+data class Visit(@PrimaryKey val id: String, val standId: String, val periodStart: String, val periodEnd: String, val status: String, val createdAt: Long, val stockRevision: Long, @ColumnInfo(defaultValue="0") val draftRevision: Long = 0, @ColumnInfo(defaultValue="0") val draftTaxCents: Long = 0)
 
 @Entity(tableName="count_lines", primaryKeys=["visitId","productId"], foreignKeys=[ForeignKey(entity=Visit::class, parentColumns=["id"], childColumns=["visitId"], onDelete=ForeignKey.RESTRICT),
     ForeignKey(entity=Product::class, parentColumns=["id"], childColumns=["productId"], onDelete=ForeignKey.RESTRICT)], indices=[Index(value=["productId"])])
-data class CountLine(val visitId: String, val productId: String, val expectedQty: Long, val countedQty: Long, val soldQty: Long, val lostQty: Long, val damagedQty: Long, val returnedQty: Long, val unresolvedQty: Long)
+data class CountLine(val visitId: String, val productId: String, val expectedQty: Long, val countedQty: Long, val soldQty: Long, val lostQty: Long, val damagedQty: Long, val returnedQty: Long, val unresolvedQty: Long, @ColumnInfo(defaultValue="0") val draftDiscountCents: Long = 0)
 
 @Entity(tableName="settlements", foreignKeys=[ForeignKey(entity=Visit::class, parentColumns=["id"], childColumns=["visitId"], onDelete=ForeignKey.RESTRICT)], indices=[Index(value=["visitId"], unique=true)])
-data class Settlement(@PrimaryKey val id: String, val visitId: String, val periodStart: String, val periodEnd: String, val commissionBps: Int, val grossCents: Long, val adjustmentCents: Long, val taxCents: Long, val commissionCents: Long, val printiumDueCents: Long, val status: String, val confirmedAt: Long)
+data class Settlement(@PrimaryKey val id: String, val visitId: String, val periodStart: String, val periodEnd: String, val commissionBps: Int, val grossCents: Long, val adjustmentCents: Long, val taxCents: Long, val commissionCents: Long, val printiumDueCents: Long, val status: String, val confirmedAt: Long, val merchantNameSnapshot: String? = null, val standCodeSnapshot: String? = null)
 
 @Entity(tableName="sale_lines", foreignKeys=[ForeignKey(entity=Settlement::class, parentColumns=["id"], childColumns=["settlementId"], onDelete=ForeignKey.RESTRICT),
     ForeignKey(entity=Product::class, parentColumns=["id"], childColumns=["productId"], onDelete=ForeignKey.RESTRICT)], indices=[Index(value=["settlementId","productId"], unique=true)])
@@ -53,4 +53,4 @@ data class Payment(@PrimaryKey val id: String, val settlementId: String, val amo
 data class AuditEvent(@PrimaryKey val id: String, val operationId: String, val entity: String, val action: String, val timestamp: Long, val reason: String, val requestDigest: String, val resultRef: String)
 
 @Entity(tableName="settings")
-data class Settings(@PrimaryKey val id: Int = 1, val schemaVersion: Int = 2, val locale: String = "pt-BR", val timezone: String = "America/New_York", val defaultCommissionBps: Int = 3000, val currency: String = "USD", val backupEnabled: Boolean = false)
+data class Settings(@PrimaryKey val id: Int = 1, val schemaVersion: Int = 3, val locale: String = "pt-BR", val timezone: String = "America/New_York", val defaultCommissionBps: Int = 3000, val currency: String = "USD", val backupEnabled: Boolean = false)

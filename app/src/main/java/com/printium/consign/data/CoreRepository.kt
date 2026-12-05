@@ -289,14 +289,17 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
             dao.balances(loc.id).forEach { b ->
                 dao.insertCount(CountLine(visitId,b.productId,b.qty,0,0,0,0,0,b.qty))
             }
-            dao.visitRevision(visitId,dao.revision(loc.id)); visitId
+            dao.visitRevision(visitId,dao.revision(loc.id))
+            check(dao.updateDraft(visitId,v.draftRevision,Math.addExact(v.draftRevision,1L),0)==1); visitId
         }
     suspend fun closeVisit(op: String, visitId: String, inputs: List<CountInput>, taxCents: Long = 0): OperationResult {
         val ordered=inputs.sortedBy { it.productId }
         val fields=listOf(visitId,taxCents.toString()) + ordered.flatMap {
             listOf(it.productId,it.counted,it.sold,it.lost,it.damaged,it.returned,it.unresolved,it.discountCents).map { v -> v.toString() }
         }
-        return perform(op,"VISIT_CLOSE",fields) { ref ->
+        return perform(op,"VISIT_CLOSE",fields) { ref -> closeInside(ref,visitId,ordered,taxCents) }
+    }
+    private suspend fun closeInside(ref:String,visitId:String,ordered:List<CountInput>,taxCents:Long):String{
             val visit=dao.visit(visitId) ?: missing()
             if (visit.status!="OPEN" || dao.settlementByVisit(visitId)!=null) reject(Failure.CLOSED_VISIT)
             val stand=dao.stand(visit.standId) ?: missing()
@@ -317,7 +320,7 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
                 else require(input.discountCents==0L)
             }
             val totals=SettlementRules.totals(lines.map{ SettlementRules.Line(it.qty,it.priceCents,it.discountCents,it.costCents) },merchant.commissionBps,taxCents)
-            dao.insertSettlement(Settlement(ref,visitId,visit.periodStart,visit.periodEnd,merchant.commissionBps,totals.gross,totals.discounts,totals.tax,totals.commission,totals.due,"CLOSED",clock()))
+            dao.insertSettlement(Settlement(ref,visitId,visit.periodStart,visit.periodEnd,merchant.commissionBps,totals.gross,totals.discounts,totals.tax,totals.commission,totals.due,"CLOSED",clock(),merchant.name,stand.normalizedCode))
             lines.forEach{dao.insertSale(it)}
             for ((initial,input) in saved.zip(ordered)) {
                 val key="$ref:${input.productId}"
@@ -325,27 +328,54 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
                 if(input.lost>0) movement("$key:lost",input.productId,location.id,null,input.lost,"LOSS",ref)
                 if(input.damaged>0) movement("$key:damaged",input.productId,location.id,null,input.damaged,"DAMAGE",ref)
                 if(input.returned>0) movement("$key:return",input.productId,location.id,CENTRAL,input.returned,"RETURN",ref)
-                dao.updateCount(initial.copy(countedQty=input.counted,soldQty=input.sold,lostQty=input.lost,damagedQty=input.damaged,returnedQty=input.returned,unresolvedQty=0))
+                dao.updateCount(initial.copy(countedQty=input.counted,soldQty=input.sold,lostQty=input.lost,damagedQty=input.damaged,returnedQty=input.returned,unresolvedQty=0,draftDiscountCents=input.discountCents))
             }
-            dao.visitStatus(visitId,"CLOSED"); ref
+            check(dao.updateDraft(visitId,visit.draftRevision,Math.addExact(visit.draftRevision,1L),taxCents)==1)
+            dao.visitStatus(visitId,"CLOSED"); return ref
+
+    }
+    suspend fun saveCountDraft(op:String,visitId:String,expectedDraftRevision:Long,expectedStockRevision:Long,changes:List<CountEdit>,tax:Long):OperationResult{
+        val sorted=changes.sortedBy{it.productId}
+        return perform(op,"COUNT_DRAFT",listOf(visitId,expectedDraftRevision.toString(),expectedStockRevision.toString(),tax.toString())+sorted.flatMap{listOf(it.productId,it.counted,it.sold,it.lost,it.damaged,it.returned,it.discount).map{v->v.toString()}}){
+            val v=dao.visit(visitId)?:missing()
+            if(v.status!="OPEN")reject(Failure.CLOSED_VISIT)
+            val loc=dao.standLocation(v.standId)?:missing()
+            if(v.draftRevision!=expectedDraftRevision||v.stockRevision!=expectedStockRevision||dao.revision(loc.id)!=expectedStockRevision)reject(Failure.STALE_REVISION)
+            CatalogRules.cents(tax);FinanceRules.bounded(sorted.size);FinanceRules.bounded(dao.countLineCount(visitId))
+            require(sorted.map{it.productId}.distinct().size==sorted.size)
+            val current=dao.counts(visitId).associateBy{it.productId}
+            for(c in sorted){
+                val old=current[c.productId]?:missing();val p=dao.product(c.productId)?:missing()
+                dao.updateCount(CountDraftRules.apply(old,c,p.priceCents))
+            }
+            if(dao.updateDraft(visitId,expectedDraftRevision,Math.addExact(expectedDraftRevision,1L),tax)!=1)reject(Failure.STALE_REVISION)
+            visitId
         }
     }
+    suspend fun confirmSettlement(op:String,visitId:String,fingerprint:String)=perform(op,"FINANCE_CLOSE",listOf(visitId,fingerprint)){ref->
+        val review=FinanceReadRepository(db).reviewUnsafe(visitId);FinanceRules.verify(fingerprint,review.fingerprint)
+        closeInside(ref,visitId,review.draft.rows.map{r->val c=r.count;CountInput(c.productId,c.countedQty,c.soldQty,c.lostQty,c.damagedQty,c.returnedQty,c.unresolvedQty,c.draftDiscountCents)},review.draft.visit.draftTaxCents)
+    }
     suspend fun recordPayment(op: String, settlementId: String, amount: Long, method: String, reference: String="") =
-        perform(op,"PAYMENT",listOf(settlementId,amount.toString(),method.trim().uppercase(Locale.ROOT),reference.trim())) { ref ->
+        perform(op,"PAYMENT",listOf(settlementId,amount.toString(),method.trim().uppercase(Locale.ROOT),reference.trim())) { ref -> paymentInside(ref,settlementId,amount,method,reference) }
+    private suspend fun paymentInside(ref:String,settlementId:String,amount:Long,method:String,reference:String):String{
+
             SettlementRules.payment(amount)
             val settlement=dao.settlement(settlementId) ?: missing()
             if (settlement.status!="CLOSED") reject(Failure.CLOSED_VISIT)
             Money.add(netReceived(settlementId),amount)
-            dao.insertPayment(Payment(ref,settlementId,amount,normalized(method),clock(),reference.trim())); ref
-        }
+            dao.insertPayment(Payment(ref,settlementId,amount,normalized(method),clock(),reference.trim())); return ref
+    }
     suspend fun reversePayment(op: String, paymentId: String, reason: String) =
-        perform(op,"PAYMENT_REVERSE",listOf(paymentId,reason.trim())) { ref ->
+        perform(op,"PAYMENT_REVERSE",listOf(paymentId,reason.trim())) { ref -> reverseInside(ref,paymentId,reason) }
+    private suspend fun reverseInside(ref:String,paymentId:String,reason:String):String{
+
             val p=dao.payment(paymentId) ?: missing()
             require(reason.isNotBlank() && p.reversalOf==null)
             if(dao.reversal(paymentId)!=null) reject(Failure.DUPLICATE_CONFLICT)
             require((dao.settlement(p.settlementId) ?: missing()).status=="CLOSED")
-            dao.insertPayment(Payment(ref,p.settlementId,p.amountCents,p.method,clock(),clean(reason),p.id)); ref
-        }
+            dao.insertPayment(Payment(ref,p.settlementId,p.amountCents,p.method,clock(),clean(reason),p.id)); return ref
+    }
     private suspend fun netReceived(settlement: String): Long {
         val rows=dao.payments(settlement)
         val reversed=rows.mapNotNull{it.reversalOf}.toSet()
@@ -356,13 +386,33 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
         Money.balance(if(s.status=="REVERSED") 0 else s.printiumDueCents,netReceived(settlementId))
     }
     suspend fun cancelSettlement(op: String, settlementId: String, returned: Boolean, reason: String) =
-        perform(op,"SETTLEMENT_CANCEL",listOf(settlementId,returned.toString(),reason.trim())) { ref ->
+        perform(op,"SETTLEMENT_CANCEL",listOf(settlementId,returned.toString(),reason.trim())) { ref -> cancelInside(ref,settlementId,returned,reason) }
+    private suspend fun cancelInside(ref:String,settlementId:String,returned:Boolean,reason:String):String{
+
             val s=dao.settlement(settlementId) ?: missing()
             if (s.status!="CLOSED") reject(Failure.CLOSED_VISIT)
             SettlementRules.cancellable(netReceived(settlementId),returned,reason)
             for (m in dao.saleMovements(settlementId)) {
                 movement("$ref:${m.id}",m.productId,null,requireNotNull(m.fromLocationId),m.qty,"REVERSAL",ref,clean(reason),m.id)
             }
-            dao.settlementStatus(settlementId,"REVERSED"); dao.visitStatus(s.visitId,"REVERSED"); ref
+            dao.settlementStatus(settlementId,"REVERSED"); dao.visitStatus(s.visitId,"REVERSED"); return ref
+    }
+    suspend fun confirmPayment(op:String,id:String,fingerprint:String,amount:Long,method:String,reference:String,allowExcess:Boolean)=
+        perform(op,"FINANCE_PAYMENT",listOf(id,fingerprint,amount.toString(),method,reference,allowExcess.toString())){ref->
+            val d=FinanceReadRepository(db).detailUnsafe(id);FinanceRules.verify(fingerprint,d.fingerprint)
+            FinanceRules.payment(amount,method,reference,d.balance,allowExcess)
+            paymentInside(ref,id,amount,method,reference)
+        }
+    suspend fun confirmReversal(op:String,id:String,paymentId:String,fingerprint:String,reason:String)=
+        perform(op,"FINANCE_REVERSE",listOf(id,paymentId,fingerprint,reason.trim()),reason.trim()){ref->
+            val d=FinanceReadRepository(db).detailUnsafe(id);FinanceRules.verify(fingerprint,d.fingerprint)
+            require(d.payments.any{it.id==paymentId});TransferRules.reason(reason)
+            reverseInside(ref,paymentId,reason)
+        }
+    suspend fun confirmCancellation(op:String,id:String,fingerprint:String,returned:Boolean,reason:String)=
+        perform(op,"FINANCE_CANCEL",listOf(id,fingerprint,returned.toString(),reason.trim()),reason.trim()){ref->
+            val d=FinanceReadRepository(db).detailUnsafe(id);FinanceRules.verify(fingerprint,d.fingerprint)
+            TransferRules.reason(reason)
+            cancelInside(ref,id,returned,reason)
         }
 }

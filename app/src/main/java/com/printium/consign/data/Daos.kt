@@ -82,6 +82,17 @@ internal interface CoreDao {
     @Query("SELECT * FROM stock_movements ORDER BY occurredAt,id") suspend fun movements(): List<StockMovement>
     @Query("SELECT COUNT(*) FROM stock_movements WHERE fromLocationId=:location OR toLocationId=:location") suspend fun revision(location: String): Long
     @Query("SELECT * FROM stock_movements WHERE referenceId=:ref AND type='SALE'") suspend fun saleMovements(ref: String): List<StockMovement>
+    @Query("""SELECT v.id,v.standId,s.merchantId,m.name AS merchantName,s.normalizedCode AS standCode,v.periodStart,v.periodEnd,v.status,a.id AS settlementId
+        FROM visits v JOIN stands s ON s.id=v.standId JOIN merchants m ON m.id=s.merchantId LEFT JOIN settlements a ON a.visitId=v.id
+        WHERE (:status='ALL' OR v.status=:status) AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand)
+        AND v.periodStart<=:end AND v.periodEnd>=:start AND (m.name LIKE :pattern ESCAPE '\' OR s.normalizedCode LIKE :pattern ESCAPE '\')
+        ORDER BY v.periodEnd DESC,v.id LIMIT 50 OFFSET :offset""")
+    fun observeFinanceVisits(pattern:String,status:String,merchant:String,stand:String,start:String,end:String,offset:Long):Flow<List<com.printium.consign.domain.VisitSummary>>
+    @Query("UPDATE visits SET draftRevision=:next,draftTaxCents=:tax WHERE id=:id AND status='OPEN' AND draftRevision=:expected")
+    suspend fun updateDraft(id:String,expected:Long,next:Long,tax:Long):Int
+    @Query("SELECT COUNT(*) FROM count_lines WHERE visitId=:id") suspend fun countLineCount(id:String):Int
+    @Query("SELECT COUNT(*) FROM payments WHERE settlementId=:id") suspend fun paymentCount(id:String):Int
+    @Query("SELECT COUNT(*) FROM sale_lines WHERE settlementId=:id") suspend fun saleLineCount(id:String):Int
     @Insert suspend fun insertVisit(value: Visit)
     @Query("SELECT * FROM visits WHERE id=:id") suspend fun visit(id: String): Visit?
     @Query("SELECT COUNT(*) FROM visits WHERE standId=:stand AND (status='OPEN' OR (status='CLOSED' AND periodStart<=:end AND periodEnd>=:start))") suspend fun conflicts(stand: String, start: String, end: String): Int
