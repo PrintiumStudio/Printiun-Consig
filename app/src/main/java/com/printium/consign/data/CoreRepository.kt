@@ -34,7 +34,7 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
         .joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }
     private fun missing(): Nothing = throw RuleViolation(Failure.NOT_FOUND)
     private fun reject(failure: Failure): Nothing = throw RuleViolation(failure)
-    private suspend fun perform(op: String, action: String, payload: List<String>, body: suspend (String) -> String): OperationResult {
+    private suspend fun perform(op: String, action: String, payload: List<String>, auditReason: String = "", body: suspend (String) -> String): OperationResult {
         return try {
             require(op.isNotBlank() && op.length <= 160)
             val hash = digest(listOf(action) + payload)
@@ -45,7 +45,7 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
                     return@withTransaction OperationResult.Success(prior.resultRef, true)
                 }
                 val ref = body(id(op))
-                dao.insertAudit(AuditEvent(id("audit:$op"), op, ref, action, clock(), "", hash, ref))
+                dao.insertAudit(AuditEvent(id("audit:$op"), op, ref, action, clock(), auditReason, hash, ref))
                 OperationResult.Success(ref)
             }
         } catch (e: RuleViolation) { OperationResult.Rejected(e.failure) }
@@ -67,8 +67,68 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
         perform(op,"PRODUCT_UPDATE",listOf(productId,name.trim(),price.toString(),cost.toString(),active.toString())) { _ ->
             val p = dao.product(productId) ?: missing()
             require(price >= 0 && (cost == null || cost >= 0))
-            dao.updateProduct(p.copy(name=clean(name),priceCents=price,costCents=cost,active=active)); productId
+            val next=p.copy(name=clean(name),priceCents=price,costCents=cost,active=active)
+            guardCommercialChange(p,next)
+            dao.updateProduct(next.copy(catalogRevision=Math.addExact(p.catalogRevision,1L))); productId
         }
+    private suspend fun guardCommercialChange(old: Product, next: Product) {
+        if ((old.name!=next.name || old.priceCents!=next.priceCents || old.costCents!=next.costCents)
+            && dao.openProductVisits(old.id)>0) reject(Failure.OPEN_VISIT)
+    }
+    private suspend fun attachPhoto(photo: Photo?): String? {
+        if(photo==null) return null
+        PhotoPolicy.safeName(photo.relativePath)
+        require(photo.relativePath==PhotoPolicy.filename(photo.sha256) && photo.mime=="image/jpeg")
+        val old=dao.photoByPath(photo.relativePath)
+        if(old!=null) { require(old.sha256==photo.sha256 && old.mime==photo.mime); return old.id }
+        dao.insertPhoto(photo); return photo.id
+    }
+    private fun catalogPayload(d: CatalogDraft)=listOf(d.sku.trim().uppercase(Locale.ROOT),d.name.trim(),d.category.trim(),d.variant.trim(),
+        d.priceCents.toString(),d.costCents.toString(),d.reorderPointQty.toString(),d.active.toString())
+    internal suspend fun createCatalogProduct(op:String,draft:CatalogDraft,photo:Photo?=null)=
+        perform(op,"CATALOG_CREATE",catalogPayload(draft)+listOf(photo?.sha256.orEmpty())) { ref ->
+            val d=CatalogRules.draft(draft)
+            if(dao.productBySku(d.sku)!=null) reject(Failure.DUPLICATE_CONFLICT)
+            dao.insertProduct(Product(ref,d.sku,d.name,d.category,d.variant,attachPhoto(photo),d.priceCents,d.costCents,d.active,d.reorderPointQty,0))
+            ref
+        }
+    internal suspend fun editCatalogProduct(op:String,id:String,expectedRevision:Long,draft:CatalogDraft,
+        photo:Photo?=null,removePhoto:Boolean=false)=perform(op,"CATALOG_EDIT",
+        listOf(id,expectedRevision.toString())+catalogPayload(draft)+listOf(photo?.sha256.orEmpty(),removePhoto.toString())) {
+        val old=dao.product(id) ?: missing()
+        val revision=CatalogRules.nextRevision(expectedRevision,old.catalogRevision)
+        require(draft.sku==old.skuNormalized && !(photo!=null && removePhoto))
+        val next=old.copy(
+            name=if(draft.name==old.name) old.name else CatalogRules.text(draft.name,120,true),
+            category=if(draft.category==old.category) old.category else CatalogRules.text(draft.category,80),
+            variant=if(draft.variant==old.variant) old.variant else CatalogRules.text(draft.variant,80),
+            priceCents=if(draft.priceCents==old.priceCents) old.priceCents else CatalogRules.cents(draft.priceCents),
+            costCents=if(draft.costCents==old.costCents) old.costCents else draft.costCents?.let(CatalogRules::cents),
+            active=draft.active,reorderPointQty=CatalogRules.threshold(draft.reorderPointQty),catalogRevision=revision)
+        guardCommercialChange(old,next)
+        val photoId=when { removePhoto->null; photo!=null->attachPhoto(photo); else->old.photoId }
+        dao.updateProduct(next.copy(photoId=photoId))
+        if(old.photoId!=null && old.photoId!=photoId) dao.deleteUnusedPhoto(old.photoId)
+        id
+    }
+    suspend fun setCatalogActive(op:String,id:String,expectedRevision:Long,active:Boolean)=
+        perform(op,"CATALOG_ACTIVE",listOf(id,expectedRevision.toString(),active.toString())) {
+            val old=dao.product(id) ?: missing()
+            dao.updateProduct(old.copy(active=active,catalogRevision=CatalogRules.nextRevision(expectedRevision,old.catalogRevision)))
+            id
+        }
+    suspend fun reconcileCentral(op:String,id:String,expectedQty:Long,countedQty:Long,reason:String)=
+        perform(op,"CENTRAL_ADJUST",listOf(id,expectedQty.toString(),countedQty.toString(),reason.trim()),reason.trim()) { ref ->
+            val product=dao.product(id) ?: missing()
+            val why=CatalogRules.text(reason,200,true)
+            val delta=InventoryRules.delta(expectedQty,countedQty,dao.balance(CENTRAL,id)?:0)
+            if(delta>0) {
+                require(product.active)
+                movement("$ref:0",id,null,CENTRAL,delta,"ADJUST_IN",ref,why)
+            } else movement("$ref:0",id,CENTRAL,null,-delta,"ADJUST_OUT",ref,why)
+            ref
+        }
+    @Suppress("unused")
     suspend fun createMerchant(op: String, name: String, bps: Int = 3000, day: Int = 1,
         contact: String = "", address: String = "") =
         perform(op,"MERCHANT_CREATE",listOf(name.trim(),bps.toString(),day.toString(),contact.trim(),address.trim())) { ref ->
@@ -95,7 +155,9 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
         type: String, reference: String, reason: String="", reversalOf: String?=null) {
         StockRules.distinct(from,to); require(qty > 0)
         val p=dao.product(product) ?: missing()
-        if (type=="PRODUCTION") require(p.active && from==null && to==CENTRAL)
+        if (type=="PRODUCTION" || type=="ADJUST_IN") require(p.active && from==null && to==CENTRAL)
+        if (type=="ADJUST_OUT") require(from==CENTRAL && to==null)
+        if (type.startsWith("ADJUST_")) require(reason.isNotBlank())
         if (type=="TRANSFER" || type=="RETURN") require(from!=null && to!=null)
         if (type in setOf("SALE","LOSS","DAMAGE")) require(from!=null && to==null)
         if (from!=null) {
@@ -117,6 +179,7 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
     }
     suspend fun produce(op: String, productId: String, qty: Long) =
         perform(op,"PRODUCTION",listOf(productId,qty.toString())) { ref ->
+            InventoryRules.quantity(qty)
             movement("$ref:0",productId,null,CENTRAL,qty,"PRODUCTION",ref); ref
         }
     suspend fun transfer(op: String, productId: String, from: String, to: String, qty: Long) =

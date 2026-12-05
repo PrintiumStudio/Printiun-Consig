@@ -2,6 +2,8 @@ package com.printium.consign.data
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
+import com.printium.consign.domain.CatalogItem
+import com.printium.consign.domain.LocationQuantity
 
 @Dao
 internal interface CoreDao {
@@ -9,6 +11,32 @@ internal interface CoreDao {
     @Update suspend fun updateProduct(value: Product)
     @Query("SELECT * FROM products WHERE id=:id") suspend fun product(id: String): Product?
     @Query("SELECT * FROM products WHERE skuNormalized=:sku") suspend fun productBySku(sku: String): Product?
+    @Insert suspend fun insertPhoto(value: Photo)
+    @Query("SELECT * FROM photos WHERE id=:id") suspend fun photo(id: String): Photo?
+    @Query("SELECT * FROM photos WHERE relativePath=:path") suspend fun photoByPath(path: String): Photo?
+    @Query("SELECT COUNT(*) FROM products WHERE photoId=:id") suspend fun photoReferences(id: String): Int
+    @Query("DELETE FROM photos WHERE id=:id AND NOT EXISTS(SELECT 1 FROM products WHERE photoId=:id)") suspend fun deleteUnusedPhoto(id: String)
+    @Query("SELECT relativePath FROM photos") suspend fun photoPaths(): List<String>
+    @Query("SELECT COUNT(*) FROM count_lines c JOIN visits v ON c.visitId=v.id WHERE c.productId=:id AND v.status='OPEN'") suspend fun openProductVisits(id: String): Int
+    @Query("""SELECT p.id,p.skuNormalized,p.name,p.category,p.variant,p.priceCents,p.costCents,p.active,p.reorderPointQty,p.catalogRevision,
+        COALESCE(b.qty,0) AS centralQty FROM products p LEFT JOIN stock_balances b ON b.productId=p.id AND b.locationId=:central
+        WHERE (p.skuNormalized LIKE :pattern ESCAPE '\' OR p.name LIKE :pattern ESCAPE '\' OR p.category LIKE :pattern ESCAPE '\' OR p.variant LIKE :pattern ESCAPE '\')
+        AND (:category='' OR p.category=:category)
+        AND (:status='ALL' OR (:status='ACTIVE' AND p.active=1) OR (:status='INACTIVE' AND p.active=0)
+        OR (:status='LOW' AND p.active=1 AND (COALESCE(b.qty,0)=0 OR (p.reorderPointQty IS NOT NULL AND COALESCE(b.qty,0)<=p.reorderPointQty)))
+        OR (:status='ZERO' AND p.active=1 AND COALESCE(b.qty,0)=0))
+        ORDER BY CASE WHEN :sort='NAME' THEN p.name END COLLATE NOCASE,
+        CASE WHEN :sort='SKU' THEN p.skuNormalized END,CASE WHEN :sort='STOCK' THEN COALESCE(b.qty,0) END,p.id
+        LIMIT :limit OFFSET :offset""")
+    fun observeCatalog(central:String,pattern:String,category:String,status:String,sort:String,limit:Int,offset:Long): Flow<List<CatalogItem>>
+    @Query("SELECT * FROM products WHERE id=:id") fun observeProduct(id:String): Flow<Product?>
+    @Query("""SELECT l.id AS locationId, CASE WHEN l.type='CENTRAL' THEN 'Central' ELSE COALESCE(s.normalizedCode,l.id) END AS label, b.qty
+        FROM stock_balances b JOIN locations l ON b.locationId=l.id LEFT JOIN stands s ON l.standId=s.id
+        WHERE b.productId=:id ORDER BY l.type,l.id""")
+    fun observeLocationQuantities(id:String): Flow<List<LocationQuantity>>
+    @Query("""SELECT * FROM stock_movements WHERE productId=:id AND (:location='' OR fromLocationId=:location OR toLocationId=:location)
+        AND (:type='' OR type=:type) AND occurredAt BETWEEN :start AND :end ORDER BY occurredAt DESC,id DESC LIMIT :limit OFFSET :offset""")
+    fun observeLedger(id:String,location:String,type:String,start:Long,end:Long,limit:Int,offset:Long): Flow<List<StockMovement>>
     @Insert suspend fun insertMerchant(value: Merchant)
     @Query("SELECT * FROM merchants WHERE id=:id") suspend fun merchant(id: String): Merchant?
     @Update suspend fun updateMerchant(value: Merchant)

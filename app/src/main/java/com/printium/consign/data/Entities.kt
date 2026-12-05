@@ -4,12 +4,13 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.ForeignKey
 import androidx.room.Index
+import androidx.room.ColumnInfo
 
 @Entity(tableName="photos", indices=[Index(value=["relativePath"], unique=true)])
 data class Photo(@PrimaryKey val id: String, val relativePath: String, val mime: String, val sha256: String)
 
 @Entity(tableName="products", foreignKeys=[ForeignKey(entity=Photo::class, parentColumns=["id"], childColumns=["photoId"], onDelete=ForeignKey.RESTRICT)], indices=[Index(value=["skuNormalized"], unique=true), Index(value=["photoId"])])
-data class Product(@PrimaryKey val id: String, val skuNormalized: String, val name: String, val category: String, val variant: String, val photoId: String?, val priceCents: Long, val costCents: Long?, val active: Boolean = true)
+data class Product(@PrimaryKey val id: String, val skuNormalized: String, val name: String, val category: String, val variant: String, val photoId: String?, val priceCents: Long, val costCents: Long?, val active: Boolean = true, val reorderPointQty: Long? = null, @ColumnInfo(defaultValue="0") val catalogRevision: Long = 0)
 
 @Entity(tableName="merchants")
 data class Merchant(@PrimaryKey val id: String, val name: String, val contact: String, val address: String, val commissionBps: Int, val visitDay: Int, val active: Boolean = true)
@@ -52,4 +53,4 @@ data class Payment(@PrimaryKey val id: String, val settlementId: String, val amo
 data class AuditEvent(@PrimaryKey val id: String, val operationId: String, val entity: String, val action: String, val timestamp: Long, val reason: String, val requestDigest: String, val resultRef: String)
 
 @Entity(tableName="settings")
-data class Settings(@PrimaryKey val id: Int = 1, val schemaVersion: Int = 1, val locale: String = "pt-BR", val timezone: String = "America/New_York", val defaultCommissionBps: Int = 3000, val currency: String = "USD", val backupEnabled: Boolean = false)
+data class Settings(@PrimaryKey val id: Int = 1, val schemaVersion: Int = 2, val locale: String = "pt-BR", val timezone: String = "America/New_York", val defaultCommissionBps: Int = 3000, val currency: String = "USD", val backupEnabled: Boolean = false)

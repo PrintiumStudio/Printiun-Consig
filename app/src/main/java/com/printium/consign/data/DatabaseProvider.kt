@@ -7,6 +7,6 @@ object DatabaseProvider {
     @Volatile private var instance: ConsignDatabase? = null
     fun get(context: Context): ConsignDatabase = instance ?: synchronized(this) {
         instance ?: Room.databaseBuilder(context.applicationContext, ConsignDatabase::class.java,
-            "printium-consign.db").build().also { instance = it }
+            "printium-consign.db").addMigrations(CatalogMigration.V1_V2).build().also { instance = it }
     }
 }
