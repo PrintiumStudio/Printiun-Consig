@@ -5,6 +5,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -79,9 +80,41 @@ def junit(directory,minimum):
     require(not any(e.find("failure") is not None or e.find("error") is not None or e.find("skipped") is not None for e in cases), "Failed or skipped test")
     print(f"JUnit evidence: {len(names)} distinct passing cases")
 
+def offline():
+    def adb(*args, check=True):
+        return subprocess.run(["adb", *args], text=True, capture_output=True,
+                              check=check, timeout=60)
+    def shell(*args, check=True):
+        return adb("shell", *args, check=check)
+    adb("wait-for-device")
+    # Modern Android exposes a supported shell command; older Google APIs
+    # test images may require an emulator-only root shell for the protected broadcast.
+    result = shell("cmd", "connectivity", "airplane-mode", "enable", check=False)
+    if result.returncode or re.search(r"unknown|exception|not found|denied|error", result.stdout + result.stderr, re.I):
+        adb("root")
+        adb("wait-for-device")
+        require(shell("id", "-u").stdout.strip() == "0", "emulator root unavailable for legacy airplane-mode toggle")
+        shell("settings", "put", "global", "airplane_mode_on", "1")
+        shell("am", "broadcast", "-a", "android.intent.action.AIRPLANE_MODE", "--ez", "state", "true")
+    shell("svc", "wifi", "disable")
+    shell("svc", "data", "disable")
+    for _ in range(15):
+        airplane = shell("settings", "get", "global", "airplane_mode_on").stdout.strip()
+        wifi = shell("settings", "get", "global", "wifi_on").stdout.strip()
+        data = shell("settings", "get", "global", "mobile_data").stdout.strip()
+        connectivity = shell("dumpsys", "connectivity").stdout
+        default = re.search(r"Active default network:\s*([^\r\n]+)", connectivity, re.I)
+        if airplane == "1" and wifi == "0" and data == "0" and default and default.group(1).strip().lower() in ("none", "null", "-1"):
+            print("Offline emulator verified: airplane=1 wifi=0 mobile_data=0; active default network absent")
+            return
+        time.sleep(2)
+    raise SystemExit("Could not verify fully offline emulator: airplane=%s wifi=%s data=%s active_default=%s" %
+                     (airplane, wifi, data, default.group(1) if default else "unavailable"))
+
 if __name__=="__main__":
     mode=sys.argv[1]
     if mode=="source": source()
     elif mode=="strict": supply_chain()
+    elif mode=="offline": offline()
     elif mode=="junit": junit(sys.argv[2],int(sys.argv[3]))
     else: raise SystemExit("Unknown mode")

@@ -175,6 +175,8 @@ jobs:
             args+=(--write-locks --write-verification-metadata sha256)
           fi
           ./gradlew --no-daemon "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Stop idle Gradle processes before emulator
+        run: ./gradlew --stop
       - name: Run on emulator without network
         uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
         with:
@@ -182,14 +184,9 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2 -memory ${{ matrix.api == 26 && 1536 || 2048 }}
           script: |
-            adb shell svc wifi disable
-            adb shell svc data disable
-            adb shell settings put global airplane_mode_on 1
-            adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
-            test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
-            test "$(adb shell settings get global wifi_on | tr -d '\r')" = 0
+            python3 scripts/verify-pc01.py offline
             ./gradlew --no-daemon --offline :app:connectedDebugAndroidTest
             python3 scripts/verify-pc01.py junit app/build/outputs/androidTest-results/connected 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
