@@ -13,4 +13,5 @@
     <string name="inventory_title">Estoque central</string>
     <string name="catalog_photo_description">Foto do produto</string>
     <string name="catalog_offline">Dados armazenados neste dispositivo</string>
+    <string name="operations_title">Comércios e expositores</string>
 </resources>

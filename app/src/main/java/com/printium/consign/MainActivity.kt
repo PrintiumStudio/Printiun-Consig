@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
             override fun <T:ViewModel> create(modelClass:Class<T>):T=when(modelClass){
                 CoreViewModel::class.java->CoreViewModel(app.repository) as T
                 CatalogViewModel::class.java->CatalogViewModel(app.repository,app.catalog,app.photos) as T
+                OperationsViewModel::class.java->OperationsViewModel(app.repository,app.operations) as T
                 else->error("Unknown ViewModel")
             }
         }
@@ -34,21 +35,43 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val core:CoreViewModel=viewModel(factory=factory)
                 val model:CatalogViewModel=viewModel(factory=factory)
+                val operations:OperationsViewModel=viewModel(factory=factory)
+                val os by operations.state.collectAsStateWithLifecycle()
                 val state by model.state.collectAsStateWithLifecycle()
                 var route by rememberSaveable{mutableStateOf("home")}
                 var tab by rememberSaveable{mutableStateOf("catalog")}
                 var selected by rememberSaveable{mutableStateOf<String?>(null)}
+                var merchantId by rememberSaveable{mutableStateOf("")}
+                var standId by rememberSaveable{mutableStateOf("")}
+                var page by rememberSaveable{mutableIntStateOf(0)}
+                fun merchants(){operations.list();route="merchants"}
+                fun merchant(id:String){merchantId=id;page=0;operations.merchant(id);route="merchant"}
+                fun stand(id:String){standId=id;page=0;operations.stand(id);route="stand"}
                 LaunchedEffect(selected){if(selected!=null && state.selectedId!=selected)model.select(requireNotNull(selected))}
-                fun back(){if(!state.busy){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;else->"home"}}}
-                BackHandler(route!="home"&&!state.busy){back()}
+                fun back(){if(!state.busy&&!os.busy){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";else->"home"}}}
+                BackHandler(route!="home"&&!state.busy&&!os.busy){back()}
                 Column(Modifier.fillMaxSize().safeDrawingPadding()){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                         TextButton({route="home"},enabled=!state.busy){Text("Início")}
                         TextButton({tab="catalog";route=tab},enabled=!state.busy){Text("Catálogo")}
                         TextButton({tab="inventory";route=tab},enabled=!state.busy){Text("Estoque")}
                     }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                        TextButton({merchants()},enabled=!state.busy&&!os.busy){Text("Comércios")}
+                        TextButton({operations.deliveryOptions();route="delivery"},enabled=!state.busy&&!os.busy){Text("Entregas")}
+                        TextButton({page=0;operations.schedule();route="agenda"},enabled=!state.busy&&!os.busy){Text("Agenda")}
+                    }
                     Box(Modifier.weight(1f)){
                         when(route){
+                            "merchants"->MerchantListScreen(os,operations::list,::merchant,{operations.clear();route="newMerchant"})
+                            "newMerchant"->MerchantEditorScreen(null,os.busy,os.message,{d->operations.saveMerchant(null,d){merchants()}},{merchants()})
+                            "merchant"->MerchantDetailScreen(os,{operations.clear();route="merchantEdit"},{active->os.merchant?.let{operations.merchantActive(it,active)}},{operations.clear();route="newStand"},::stand,{merchants()},{page++;operations.merchant(merchantId,page)},{page=maxOf(0,page-1);operations.merchant(merchantId,page)})
+                            "merchantEdit"->os.merchant?.let{m->val frozen=remember(m.id){m};MerchantEditorScreen(frozen,os.busy,os.message,{d->operations.saveMerchant(frozen,d){merchant(frozen.id)}},{merchant(frozen.id)})}?:CircularProgressIndicator()
+                            "newStand"->StandEditorScreen(null,os.busy,os.message,{d->operations.saveStand(merchantId,null,d){merchant(merchantId)}},{merchant(merchantId)})
+                            "stand"->StandDetailScreen(os,{operations.clear();route="standEdit"},{active->os.stand?.let{operations.standActive(it,active)}},{a,b->os.stand?.let{operations.open(it,a,b)}},operations::cancel,operations::refresh,{os.stand?.let{merchant(it.merchantId)}?:merchants()},{page++;operations.stand(standId,page)},{page=maxOf(0,page-1);operations.stand(standId,page)})
+                            "standEdit"->os.stand?.let{s->val frozen=remember(s.id){s};StandEditorScreen(frozen,os.busy,os.message,{d->operations.saveStand(frozen.merchantId,frozen,d){stand(frozen.id)}},{stand(frozen.id)})}?:CircularProgressIndicator()
+                            "delivery"->DeliveryScreen(os,{a,b->operations.preview(a,b)},{p,l,r->operations.deliver(p,l,r){operations.deliveryOptions()}},{route="home"})
+                            "agenda"->VisitScheduleScreen(os,::stand,{route="home"},{page++;operations.schedule(page)},{page=maxOf(0,page-1);operations.schedule(page)})
                             "home"->CoreScreen(core.state.collectAsStateWithLifecycle().value,core::retry)
                             "catalog","inventory"->CatalogScreen(state,model::filter,{id->selected=id;model.select(id);route="detail"},{model.clearMessage();route="new"},route=="inventory")
                             "new"->ProductEditorScreen(null,state.busy,state.message,{input,uri,remove->model.save(null,input,uri,remove){route=tab}},{back()})

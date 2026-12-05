@@ -9,3 +9,6 @@ sealed interface OperationResult {
     data class Success(val reference: String, val replayed: Boolean = false) : OperationResult
     data class Rejected(val failure: Failure) : OperationResult
 }
+
+/** A replay is successful, but never a second mutation. */
+val OperationResult.accepted: Boolean get() = this is OperationResult.Success

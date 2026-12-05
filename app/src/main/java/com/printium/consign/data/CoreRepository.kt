@@ -132,21 +132,22 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
     suspend fun createMerchant(op: String, name: String, bps: Int = 3000, day: Int = 1,
         contact: String = "", address: String = "") =
         perform(op,"MERCHANT_CREATE",listOf(name.trim(),bps.toString(),day.toString(),contact.trim(),address.trim())) { ref ->
-            require(bps in 0..10000 && day in 1..7)
-            dao.insertMerchant(Merchant(ref,clean(name),contact.trim(),address.trim(),bps,day)); ref
+            val d=MerchantRules.draft(MerchantDraft(name,contact,address,bps,day))
+            dao.insertMerchant(Merchant(ref,d.name,d.contact,d.address,d.commissionBps,d.visitDay)); ref
         }
     suspend fun updateCommission(op: String, merchantId: String, bps: Int) =
         perform(op,"COMMISSION_UPDATE",listOf(merchantId,bps.toString())) { _ ->
             require(bps in 0..10000)
             val m=dao.merchant(merchantId) ?: missing()
+            if(m.commissionBps!=bps && dao.merchantOpenVisits(merchantId)>0)reject(Failure.OPEN_VISIT)
             dao.updateMerchant(m.copy(commissionBps=bps)); merchantId
         }
     suspend fun createStand(op: String, merchantId: String, code: String, capacity: Long, date: String) =
         perform(op,"STAND_CREATE",listOf(merchantId,code.trim().uppercase(Locale.ROOT),capacity.toString(),date)) { ref ->
             val m = dao.merchant(merchantId) ?: missing()
-            require(m.active && capacity > 0)
-            require(LocalDate.parse(date).toString() == date)
-            val key=normalized(code)
+            require(m.active)
+            val d=StandRules.draft(StandDraft(code,capacity,date))
+            val key=d.code
             if (dao.standByCode(key)!=null) reject(Failure.DUPLICATE_CONFLICT)
             dao.insertStand(Stand(ref,merchantId,key,capacity,date))
             dao.insertLocation(Location(id("location:$ref"),"STAND",ref)); ref
@@ -268,7 +269,7 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
         perform(op,"VISIT_OPEN",listOf(standId,start,end)) { ref ->
             SettlementRules.period(start,end)
             val stand=dao.stand(standId) ?: missing()
-            require(stand.active)
+            require(stand.active && (dao.merchant(stand.merchantId) ?: missing()).active)
             if (dao.conflicts(standId,start,end)>0) reject(Failure.CLOSED_VISIT)
             val loc=dao.standLocation(standId) ?: missing()
             dao.insertVisit(Visit(ref,standId,start,end,"OPEN",clock(),dao.revision(loc.id)))
