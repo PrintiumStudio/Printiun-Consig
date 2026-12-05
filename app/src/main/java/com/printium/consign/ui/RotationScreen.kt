@@ -34,7 +34,23 @@ import com.printium.consign.domain.*
             OutlinedTextField(deliveries[p.id].orEmpty(),{deliveries[p.id]=it},label={Text("Entregar")},enabled=enabled,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
         }
         item{OutlinedTextField(reason,{reason=it},label={Text("Motivo da rotação")})
-            Button({try{fun lines(m:Map<String,String>)=m.filterValues{it.isNotBlank()&&it!="0"}.map{TransferLine(it.key,it.value.toLong())};preview(PlanRequest("ROTATION",snap.stand.id,snap.window,returns=lines(returns),deliveries=lines(deliveries),reason=reason));error=false}catch(_:Exception){error=true}},enabled=enabled&&reason.isNotBlank()){Text("Revisar rotação")}
+            Button(
+                onClick={
+                    try {
+                        val returned=returns.filterValues{it.isNotBlank()&&it!="0"}
+                            .map{TransferLine(it.key,it.value.toLong())}
+                        val delivered=deliveries.filterValues{it.isNotBlank()&&it!="0"}
+                            .map{TransferLine(it.key,it.value.toLong())}
+                        RotationRules.lines(returned,delivered)
+                        preview(PlanRequest("ROTATION",snap.stand.id,snap.window,
+                            returns=returned,deliveries=delivered,reason=reason))
+                        error=false
+                    } catch(_:Exception) {
+                        error=true
+                    }
+                },
+                enabled=enabled&&reason.isNotBlank()
+            ){Text("Revisar rotação")}
             TextButton(back){Text("Voltar")}
         }
     }
