@@ -137,3 +137,29 @@ tasks.register("pc01PrepareInstrumentedDependencies") {
         }
     }
 }
+
+
+// PC-02: resolve the actual auxiliary Kotlin configurations present in the lock.
+// These are build tooling, not new application runtime dependencies.
+tasks.register("pc02ResolveSecurityTooling") {
+    doLast {
+        val names = setOf("kotlinBouncyCastleConfiguration", "swiftExportClasspathResolvable")
+        val actual = configurations.names
+        for (name in names.sorted()) {
+            val cfg = configurations.findByName(name)
+            check(cfg != null && cfg.isCanBeResolved) {
+                "PC02_TOOLING_UNAVAILABLE $name; present=" + actual.sorted().joinToString(",")
+            }
+            val artifacts = cfg.resolve()
+            val components = cfg.incoming.resolutionResult.allComponents.mapNotNull { it.moduleVersion }.sortedBy { it.toString() }
+            components.forEach { logger.lifecycle("PC02_TOOLING_COMPONENT $name $it") }
+            val old = components.filter {
+                (it.group == "org.bouncycastle" && it.name in setOf("bcpg-jdk18on","bcpkix-jdk18on","bcprov-jdk18on","bcutil-jdk18on") &&
+                    it.version in setOf("1.79","1.80","1.80.2")) ||
+                (it.group == "io.opentelemetry" && it.name in setOf("opentelemetry-api","opentelemetry-context") && it.version == "1.41.0")
+            }
+            check(old.isEmpty()) { "PC02_TOOLING_VULNERABLE $old" }
+            logger.lifecycle("PC02_TOOLING_RESOLVED $name artifacts=" + artifacts.size)
+        }
+    }
+}

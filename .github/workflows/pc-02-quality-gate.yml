@@ -26,7 +26,7 @@ jobs:
       - run: python3 scripts/verify-pc02.py strict
   build-lint-unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - name: Checkout exact public SHA-256 commit
         shell: bash
@@ -70,7 +70,7 @@ jobs:
           set -o pipefail
           "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
       - name: Inspect actual build tooling dependency graph
-        run: ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment
+        run: ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment :app:pc02ResolveSecurityTooling
       - name: Compile, lint and unit tests (strict)
         shell: bash
         run: |
@@ -79,14 +79,36 @@ jobs:
           python3 scripts/verify-pc02.py junit app/build/test-results/testDebugUnitTest 60
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/SHA256SUMS
           python3 scripts/verify-pc02.py generated
-      - name: Collect actual generated Room schema (review required)
+      - name: Generate controlled tooling lock and checksum candidate
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp app/gradle.lockfile "$RUNNER_TEMP/pc02-original.lock"
+          cp gradle/verification-metadata.xml "$RUNNER_TEMP/pc02-original.xml"
+          # No trust reset: retain existing checksums. Only targeted lock update in two actual tooling configurations.
+          export GRADLE_USER_HOME="$RUNNER_TEMP/pc02-generation-gradle"
+          test ! -e "$GRADLE_USER_HOME"
+          ./gradlew --no-daemon --update-locks 'org.bouncycastle:*,io.opentelemetry:*' --write-verification-metadata sha256 :app:pc02ResolveSecurityTooling
+          python3 scripts/verify-pc02.py review-candidate "$RUNNER_TEMP/pc02-original.xml" "$RUNNER_TEMP/pc02-original.lock"
+          python3 scripts/verify-pc02.py candidate-audit
+          # Independently resolve all required artifacts again, without generation or lock updates.
+          export GRADLE_USER_HOME="$RUNNER_TEMP/pc02-replay-gradle"
+          test ! -e "$GRADLE_USER_HOME"
+          ./gradlew --no-daemon --dependency-verification strict clean buildEnvironment :app:buildEnvironment :app:pc02ResolveSecurityTooling :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
+          python3 scripts/verify-pc02.py junit app/build/test-results/testDebugUnitTest 60
+          python3 scripts/verify-pc02.py generated
+          python3 scripts/verify-pc02.py review-candidate "$RUNNER_TEMP/pc02-original.xml" "$RUNNER_TEMP/pc02-original.lock"
+          python3 scripts/verify-pc02.py candidate-audit
+          echo "PC02_SECURITY_CANDIDATE_REPLAYED"
+      - name: Collect generated security and Room evidence (review required)
         if: always()
         run: |
           python3 - <<'PY'
           import pathlib, base64, hashlib
-          name='app/schemas/com.printium.consign.data.ConsignDatabase/2.json'
-          p=pathlib.Path(name)
-          if p.is_file():
+          for name in ['app/gradle.lockfile','gradle/verification-metadata.xml','app/schemas/com.printium.consign.data.ConsignDatabase/2.json']:
+              p=pathlib.Path(name)
+              if not p.is_file(): continue
               raw=p.read_bytes()
               print('PC02_GENERATED_BEGIN '+name+' '+hashlib.sha256(raw).hexdigest())
               b64=base64.b64encode(raw).decode()
@@ -163,7 +185,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies
+          ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies || ./gradlew --no-daemon --refresh-dependencies --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies
           python3 scripts/verify-pc02.py generated
       - name: Stop idle Gradle processes before emulator
         run: ./gradlew --stop

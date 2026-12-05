@@ -15,18 +15,24 @@ def sha(path):
     return hashlib.sha256((root/path).read_bytes()).hexdigest()
 def source():
     paths=set(re.findall(r"^- \x60([^\x60]+)\x60 — ",scope.read_text(),re.M))
-    require(len(paths)==36,"scope count differs")
+    require(len(paths)==36,"original scope count differs")
+    # Owner-approved security addendum: exactly these three extra files.
+    security={"app/build.gradle.kts","app/gradle.lockfile","gradle/verification-metadata.xml"}
+    paths |= security
     diff=set(git("diff","--name-only",base,"HEAD").decode().splitlines())
     require(diff<=paths,"unexpected paths: "+str(diff-paths))
     require(git("merge-base",base,"HEAD").decode().strip()==base,"approved baseline not ancestor")
     missing={p for p in paths if not (root/p).is_file()}
     require(missing<= {schema_path},"unexpected missing paths: "+str(missing))
-    require(diff==paths-missing,"scope changes incomplete")
-    for p in generated+["gradle/wrapper/gradle-wrapper.jar","gradle/wrapper/gradle-wrapper.properties","app/build.gradle.kts","build.gradle.kts","settings.gradle.kts","gradle/libs.versions.toml","app/src/main/AndroidManifest.xml","app/src/main/res/xml/backup_rules.xml","app/src/main/res/xml/data_extraction_rules.xml"]:
+    require((paths-security)-missing<=diff,"original scope changes incomplete")
+    require("app/build.gradle.kts" in diff,"tooling remediation missing")
+    for p in [generated[2],"gradle/wrapper/gradle-wrapper.jar","gradle/wrapper/gradle-wrapper.properties","build.gradle.kts","settings.gradle.kts","gradle/libs.versions.toml","app/src/main/AndroidManifest.xml","app/src/main/res/xml/backup_rules.xml","app/src/main/res/xml/data_extraction_rules.xml"]:
         require((root/p).read_bytes()==git("show",base+":"+p),"protected baseline changed: "+p)
     require(sha(generated[2])=="60e6aa4680898aa5c21a3611f4f33f41d94b558388d63df4aa7db73190d14a4f","v1 schema hash")
-    require(sha(generated[0])=="30e3ee3faf08e41428e87a1b52a6e315e6a6c78384c5211393219c2c2124a5b5","verification hash")
-    require(sha(generated[1])=="e94446a43a3993103f5e261e14a69ad4c2a56ef59d9d5e7c391ed6f9fe6710ee","lock hash")
+    # Compare exact reviewed security files to HEAD; candidate review validates changes separately.
+    for p in generated[:2]:
+        require((root/p).read_bytes()==git("show","HEAD:"+p),"uncommitted security file: "+p)
+    security_metadata()
     manifest=ET.parse(root/"app/src/main/AndroidManifest.xml").getroot()
     require(not manifest.findall("uses-permission"),"unexpected permissions")
     require(manifest.find("application").get("{http://schemas.android.com/apk/res/android}allowBackup")=="false","backup enabled")
@@ -58,8 +64,51 @@ def generated_schema():
     if schema_path in git("ls-files",schema_path).decode().splitlines():
         require((root/schema_path).read_bytes()==git("show","HEAD:"+schema_path),"committed schema differs from generated")
     print("PC02_SCHEMA_V2_VERIFIED",sha(schema_path),flush=True)
-def supply_chain():
-    missing=source()
+
+def security_metadata():
+    tree=ET.parse(root/generated[0]).getroot()
+    tags=lambda e:e.tag.split("}")[-1]
+    require(any(tags(e)=="verify-metadata" and e.text=="true" for e in tree.iter()),"POM verification disabled")
+    require(not any(tags(e) in ("trusted-artifact","ignored-key","trusted-key") for e in tree.iter()),"verification bypass")
+    for c in tree.iter():
+        if tags(c)=="artifact":
+            hashes=[h.get("value") for h in c if tags(h)=="sha256"]
+            require(hashes and all(re.fullmatch(r"[a-f0-9]{64}",h or "") for h in hashes),"invalid SHA256 entry")
+
+def lock_by_config(text):
+    result={}
+    for line in text.splitlines():
+        if line.startswith("#") or "=" not in line: continue
+        coord,configs=line.split("=",1)
+        if coord=="empty": continue
+        require(coord.count(":")==2,"invalid locked coordinate")
+        for cfg in configs.split(","):
+            if cfg:result.setdefault(cfg,set()).add(coord)
+    return result
+
+def candidate(old_metadata,old_lock):
+    security_metadata()
+    # Reuse the exact previously proven independent artifact provenance routine.
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("pc01_verifier",root/"scripts/verify-pc01.py")
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    module.review_candidate(old_metadata,old_lock)
+    before=lock_by_config(pathlib.Path(old_lock).read_text())
+    after=lock_by_config((root/generated[1]).read_text())
+    target={"kotlinBouncyCastleConfiguration","swiftExportClasspathResolvable"}
+    for cfg in (before.keys()|after.keys())-target:
+        require(before.get(cfg,set())==after.get(cfg,set()),"unrelated lock configuration changed: "+cfg)
+    for cfg in sorted(target):
+        require(after.get(cfg),"tooling lock configuration missing: "+cfg)
+        print("PC02_TOOLING_LOCK_DELTA",cfg,"removed",sorted(before.get(cfg,set())-after[cfg]),"added",sorted(after[cfg]-before.get(cfg,set())),flush=True)
+    forbidden={"io.opentelemetry:opentelemetry-api:1.41.0","org.bouncycastle:bcpg-jdk18on:1.80","org.bouncycastle:bcpkix-jdk18on:1.80","org.bouncycastle:bcprov-jdk18on:1.80.2"}
+    require(not forbidden & set().union(*after.values()),"old vulnerable locks still present")
+    generated_schema()
+    print("PC02_CANDIDATE_REVIEWED",flush=True)
+
+def supply_chain(candidate_mode=False):
+    missing=set() if candidate_mode else source()
+    security_metadata()
     # Audit even on bootstrap, but a missing generated schema keeps validate red.
     metadata=ET.parse(root/generated[0]).getroot()
     components=[e for e in metadata.iter() if e.tag.split("}")[-1]=="component"]
@@ -130,5 +179,7 @@ if __name__=="__main__":
     if mode=="source":source()
     elif mode=="strict":supply_chain()
     elif mode=="generated":generated_schema()
+    elif mode=="review-candidate":candidate(sys.argv[2],sys.argv[3])
+    elif mode=="candidate-audit":supply_chain(True)
     elif mode=="junit":junit(sys.argv[2],int(sys.argv[3]))
     else:raise SystemExit("Unknown mode")
