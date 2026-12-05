@@ -8,5 +8,9 @@
     <string name="core_due">Total devido à Printium: %1$s</string>
     <string name="core_error">Não foi possível consultar os dados locais.</string>
     <string name="core_retry">Tentar novamente</string>
-    <string name="core_stage">PC-01 · Validação técnica</string>
+    <string name="core_stage">PC-02 · Catálogo e estoque local</string>
+    <string name="catalog_title">Catálogo</string>
+    <string name="inventory_title">Estoque central</string>
+    <string name="catalog_photo_description">Foto do produto</string>
+    <string name="catalog_offline">Dados armazenados neste dispositivo</string>
 </resources>

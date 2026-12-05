@@ -1,9 +1,11 @@
 package com.printium.consign
 
 import android.app.Application
-import com.printium.consign.data.CoreRepository
-import com.printium.consign.data.DatabaseProvider
+import com.printium.consign.data.*
 
 class ConsignApplication : Application() {
-    val repository by lazy { CoreRepository(DatabaseProvider.get(this)) }
+    private val db by lazy { DatabaseProvider.get(this) }
+    val repository by lazy { CoreRepository(db) }
+    val catalog by lazy { CatalogReadRepository(db) }
+    val photos by lazy { PhotoStore(this,db) }
 }
