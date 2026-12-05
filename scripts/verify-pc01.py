@@ -64,8 +64,11 @@ def supply_chain():
         with urllib.request.urlopen(req,timeout=40) as response:
             result=json.load(response)
         require(len(result.get("results",[]))==len(queries[i:i+50]),"incomplete vulnerability response")
-        for item in result["results"]:
-            findings.update(v["id"] for v in item.get("vulns",[]))
+        for query, item in zip(queries[i:i+50],result["results"]):
+            for v in item.get("vulns",[]):
+                advisory=v["id"]
+                findings.add(advisory)
+                print("PC01_ADVISORY",query["package"]["name"],query["version"],advisory,flush=True)
     require(not findings,"OSV reported known advisories: "+str(sorted(findings)))
     print("OSV Maven check: no advisories returned; ecosystem coverage is not exhaustive")
 
@@ -111,10 +114,43 @@ def offline():
     raise SystemExit("Could not verify fully offline emulator: airplane=%s wifi=%s data=%s active_default=%s" %
                      (airplane, wifi, data, default.group(1) if default else "unavailable"))
 
+def provenance():
+    # Compare the exact marker bytes from two official repositories against the committed checksum.
+    # Diagnostic only: never auto-add or replace hashes, nor accept a mismatched artifact.
+    metadata=ET.parse(root/generated[0]).getroot()
+    group="org.jetbrains.kotlin.android"
+    name="org.jetbrains.kotlin.android.gradle.plugin"
+    version="2.2.21"
+    filename=name+"-"+version+".pom"
+    expected=set()
+    for c in metadata.iter():
+        if c.tag.split("}")[-1]=="component" and (c.get("group"),c.get("name"),c.get("version"))==(group,name,version):
+            for a in c:
+                if a.get("name")==filename:
+                    expected.update(h.get("value") for h in a if h.tag.split("}")[-1]=="sha256")
+    require(expected,"missing committed Kotlin marker checksums")
+    suffix=group.replace(".","/")+"/"+name+"/"+version+"/"+filename
+    for origin in ("https://repo.maven.apache.org/maven2/","https://plugins.gradle.org/m2/"):
+        try:
+            with urllib.request.urlopen(origin+suffix,timeout=30) as response:
+                data=response.read(1048577)
+                require(len(data)<=1048576,"marker exceeds expected size")
+                actual=hashlib.sha256(data).hexdigest()
+                print("PC01_PROVENANCE",origin,"actual="+actual,"matches="+str(actual in expected),"final="+response.geturl(),flush=True)
+                pom=ET.fromstring(data)
+                for dep in pom.iter():
+                    if dep.tag.split("}")[-1]=="dependency":
+                        print("PC01_MARKER_DEP",[(child.tag.split("}")[-1],child.text) for child in dep],flush=True)
+        except Exception as exc:
+            print("PC01_PROVENANCE_ERROR",origin,type(exc).__name__,str(exc),flush=True)
+    print("PC01_EXPECTED_MARKER_HASH",sorted(expected),flush=True)
+    # Actual verification stays mandatory in Gradle; diagnostics cannot pass that gate.
+
 if __name__=="__main__":
     mode=sys.argv[1]
     if mode=="source": source()
     elif mode=="strict": supply_chain()
     elif mode=="offline": offline()
+    elif mode=="provenance": provenance()
     elif mode=="junit": junit(sys.argv[2],int(sys.argv[3]))
     else: raise SystemExit("Unknown mode")
