@@ -9,6 +9,43 @@ import com.printium.consign.domain.LocationQuantity
 
 @Dao
 internal interface CoreDao {
+    @Query("""SELECT sl.productId,sl.skuSnapshot,sl.nameSnapshot,v.standId,s.merchantId,v.id AS visitId,v.periodStart,v.periodEnd,sl.qty,sl.netCents
+        FROM sale_lines sl JOIN settlements a ON sl.settlementId=a.id JOIN visits v ON a.visitId=v.id JOIN stands s ON v.standId=s.id JOIN products p ON sl.productId=p.id
+        WHERE a.status='CLOSED' AND v.status='CLOSED' AND v.periodEnd BETWEEN :start AND :end
+        AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand) AND (:category='' OR p.category=:category)
+        AND (p.skuNormalized LIKE :pattern ESCAPE '\' OR p.name LIKE :pattern ESCAPE '\') ORDER BY sl.productId,v.periodEnd,v.id LIMIT 10001""")
+    suspend fun planningSales(start:String,end:String,merchant:String,stand:String,category:String,pattern:String):List<com.printium.consign.domain.PlanningSale>
+    @Query("""SELECT c.productId,v.standId,v.id AS visitId,v.periodStart,v.periodEnd,c.expectedQty,c.countedQty,c.soldQty,COALESCE(sl.qty,0) AS confirmedSold,
+        CASE WHEN a.status='CLOSED' AND v.status='CLOSED' AND a.periodStart=v.periodStart AND a.periodEnd=v.periodEnd AND c.unresolvedQty=0 THEN 1 ELSE 0 END AS validStatus
+        FROM count_lines c JOIN visits v ON c.visitId=v.id JOIN stands s ON v.standId=s.id JOIN products p ON p.id=c.productId
+        LEFT JOIN settlements a ON a.visitId=v.id LEFT JOIN sale_lines sl ON sl.settlementId=a.id AND sl.productId=c.productId
+        WHERE (a.status='CLOSED' OR v.status='CLOSED') AND v.periodStart>=:start AND v.periodEnd<=:end
+        AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand) AND (:category='' OR p.category=:category)
+        AND (p.skuNormalized LIKE :pattern ESCAPE '\' OR p.name LIKE :pattern ESCAPE '\') ORDER BY c.productId,v.standId,v.periodStart,v.id LIMIT 10001""")
+    suspend fun planningExposure(start:String,end:String,merchant:String,stand:String,category:String,pattern:String):List<com.printium.consign.domain.ExposureRow>
+    @Query("""SELECT p.id,p.skuNormalized AS sku,p.name,p.category,p.active,p.catalogRevision AS revision,p.reorderPointQty AS threshold,
+        COALESCE(c.qty,0) AS centralQty,COALESCE(b.qty,0) AS standQty,p.costCents
+        FROM products p LEFT JOIN stock_balances c ON c.productId=p.id AND c.locationId=:central
+        LEFT JOIN stock_balances b ON b.productId=p.id AND b.locationId=:location
+        WHERE (:category='' OR p.category=:category) AND (p.skuNormalized LIKE :pattern ESCAPE '\' OR p.name LIKE :pattern ESCAPE '\')
+        ORDER BY p.skuNormalized,p.id LIMIT 10001""")
+    suspend fun planningProducts(central:String,location:String,category:String,pattern:String):List<com.printium.consign.domain.PlanningProduct>
+    @Query("""SELECT p.id,p.skuNormalized AS sku,p.name,p.category,p.active,p.catalogRevision AS revision,p.reorderPointQty AS threshold,
+        COALESCE(c.qty,0) AS centralQty,COALESCE(b.qty,0) AS standQty,p.costCents
+        FROM products p LEFT JOIN stock_balances c ON c.productId=p.id AND c.locationId=:central
+        LEFT JOIN stock_balances b ON b.productId=p.id AND b.locationId=:location WHERE p.id=:id""")
+    suspend fun planningProduct(id:String,central:String,location:String):com.printium.consign.domain.PlanningProduct?
+    @Query("""SELECT s.id,s.normalizedCode || ' — ' || m.name AS label,s.merchantId,s.capacity,
+        EXISTS(SELECT 1 FROM visits v WHERE v.standId=s.id AND v.status='OPEN') AS open
+        FROM stands s JOIN merchants m ON s.merchantId=m.id WHERE s.active=1 AND m.active=1 ORDER BY m.name COLLATE NOCASE,s.normalizedCode,s.id LIMIT 50 OFFSET :offset""")
+    suspend fun planningStands(offset:Long):List<com.printium.consign.domain.PlanningStandOption>
+    @Query("SELECT COUNT(*) FROM stock_balances WHERE locationId=:id AND qty>0") suspend fun planningBalanceCount(id:String):Int
+    @Query("SELECT id,action,timestamp,reason,resultRef FROM audit_events WHERE action IN ('PLAN_REPLENISH','PLAN_ROTATION','PLAN_PRODUCTION') ORDER BY timestamp DESC,id DESC LIMIT 50 OFFSET :offset")
+    suspend fun planningHistory(offset:Long):List<com.printium.consign.domain.PlanHistory>
+    @Query("""SELECT m.id,m.productId,p.skuNormalized AS sku,p.name,m.fromLocationId,m.toLocationId,m.qty,m.type,m.referenceId
+        FROM stock_movements m JOIN products p ON m.productId=p.id WHERE m.referenceId=:ref AND EXISTS(SELECT 1 FROM audit_events a WHERE a.resultRef=:ref AND a.action IN ('PLAN_REPLENISH','PLAN_ROTATION','PLAN_PRODUCTION'))
+        ORDER BY m.eventId,m.id LIMIT 101""")
+    suspend fun planningMovements(ref:String):List<com.printium.consign.domain.PlanMovement>
     @Insert suspend fun insertProduct(value: Product)
     @Update suspend fun updateProduct(value: Product)
     @Query("SELECT * FROM products WHERE id=:id") suspend fun product(id: String): Product?

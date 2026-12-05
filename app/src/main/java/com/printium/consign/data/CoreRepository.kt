@@ -196,7 +196,10 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
         lines:List<TransferLine>,reason:String):OperationResult {
         val ordered=lines.sortedBy{it.productId}
         return perform(op,"TRANSFER_BATCH",listOf(from,to,expectedFromRevision.toString(),expectedToRevision.toString(),reason.trim())+
-            ordered.flatMap{listOf(it.productId,it.qty.toString())},reason.trim()){ref->
+            ordered.flatMap{listOf(it.productId,it.qty.toString())},reason.trim()){ref->transferBatchInside(ref,from,to,expectedFromRevision,expectedToRevision,ordered,reason)}
+    }
+    private suspend fun transferBatchInside(ref:String,from:String,to:String,expectedFromRevision:Long,expectedToRevision:Long,ordered:List<TransferLine>,reason:String):String{
+
             val valid=TransferRules.lines(from,to,ordered)
             val why=TransferRules.reason(reason)
             val source=dao.location(from)?:missing()
@@ -220,10 +223,32 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
                 TransferRules.capacity(StandRules.total(dao.balances(to).map{it.qty}),valid,stand.capacity)
             }
             valid.forEachIndexed{index,line->movement("$ref:$index",line.productId,from,to,line.qty,if(to==CENTRAL)"RETURN" else "TRANSFER",ref,why)}
+            return ref
+    }
+    private suspend fun planningConfirm(op:String,kind:String,r:PlanRequest,expected:String):OperationResult{
+        if(r.kind!=kind)return OperationResult.Rejected(Failure.INVALID_INPUT)
+        return perform(op,"PLAN_"+kind,PlanningFingerprint.canonical(r)+listOf(expected),r.reason.trim()){ref->
+            val p=PlanningReadRepository(db).previewUnsafe(r)
+            PlanningFingerprint.verify(expected,p.fingerprint)
+            val why=TransferRules.reason(r.reason)
+            if(kind=="PRODUCTION"){
+                r.deliveries.sortedBy{it.productId}.forEachIndexed{i,l->movement("$ref:$i",l.productId,null,CENTRAL,l.qty,"PRODUCTION",ref,why)}
+            }else{
+                val loc=dao.standLocation(r.standId)?:missing()
+                if(kind=="REPLENISH"){
+                    transferBatchInside(ref,CENTRAL,loc.id,p.centralRevision,requireNotNull(p.standRevision),r.deliveries.sortedBy{it.productId},why)
+                }else{
+                    r.returns.sortedBy{it.productId}.forEachIndexed{i,l->movement("$ref:return:$i",l.productId,loc.id,CENTRAL,l.qty,"RETURN",ref,why)}
+                    r.deliveries.sortedBy{it.productId}.forEachIndexed{i,l->movement("$ref:deliver:$i",l.productId,CENTRAL,loc.id,l.qty,"TRANSFER",ref,why)}
+                }
+            }
             ref
         }
     }
-    suspend fun cancelVisit(op:String,visitId:String,reason:String)=perform(op,"VISIT_CANCEL",listOf(visitId,reason.trim()),reason.trim()){
+    suspend fun confirmReplenishment(op:String,expected:String,r:PlanRequest)=planningConfirm(op,"REPLENISH",r,expected)
+    suspend fun confirmRotation(op:String,expected:String,r:PlanRequest)=planningConfirm(op,"ROTATION",r,expected)
+    suspend fun confirmProduction(op:String,expected:String,r:PlanRequest)=planningConfirm(op,"PRODUCTION",r,expected)
+        suspend fun cancelVisit(op:String,visitId:String,reason:String)=perform(op,"VISIT_CANCEL",listOf(visitId,reason.trim()),reason.trim()){
         TransferRules.reason(reason)
         val visit=dao.visit(visitId)?:missing()
         if(visit.status!="OPEN" || dao.settlementByVisit(visitId)!=null)reject(Failure.CLOSED_VISIT)
