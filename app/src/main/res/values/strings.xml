@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Printium 3D Consign</string>
+    <string name="core_title">PRINTIUM 3D CONSIGN</string>
+    <string name="core_loading">Abrindo banco de dados local…</string>
+    <string name="core_local">Banco de dados local</string>
+    <string name="core_empty">Nenhum acerto registrado.</string>
+    <string name="core_count">Acertos confirmados: %1$d</string>
+    <string name="core_due">Total devido à Printium: %1$s</string>
+    <string name="core_error">Não foi possível consultar os dados locais.</string>
+    <string name="core_retry">Tentar novamente</string>
+    <string name="core_stage">PC-01 · Validação técnica</string>
+</resources>
