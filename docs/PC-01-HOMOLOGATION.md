@@ -12,3 +12,6 @@ G01–G10 todos aguardam resultados reais. Não confundir 66 testes escritos com
 
 ## Recuperação
 Preservar branch main e docs. Corrigir apenas os caminhos autorizados; revert revisado se regressão. Não apagar banco de usuário. Registrar commit exato, CI run, casos e logs antes de qualquer homologação.
+
+## Diagnóstico inicial e correções
+Run 47466393470 (e6bec2e...) falhou antes do Gradle: os quatro jobs de checkout registraram "fatal: mismatched algorithms: client sha1; server sha256"; aggregate falhou corretamente. Correção: checkout Git nativo SHA-256 em repositório público, HEAD exato verificado, sem token persistido; histórico completo para comparar allowlist. Ações restantes mantidas por SHA. Não reduzir checks. Correção de compatibilidade API 26 (não usar BigInteger.longValueExact de API 31), recontagem auditada após mudança de estoque, teste de reconciliação de ledger e semântica de headings. Resultados do novo commit ainda pendentes.
