@@ -228,7 +228,47 @@ def review_candidate(old_metadata,old_lock):
     before=coords(old_lock); after=coords(root/generated[1])
     print("PC01_LOCK_COORDINATE_ADDITIONS",sorted(after-before))
     print("PC01_LOCK_COORDINATE_REMOVALS",sorted(before-after))
-    print("PC01_CANDIDATE_REVIEW_REQUIRED: new hashes require provenance review; this does not authorize commit")
+    # Independently compare new artifacts to bytes from official repositories.
+    # No trust override, no accepting a second hash, no credentials sent.
+    origins=("https://repo.maven.apache.org/maven2/",
+             "https://dl.google.com/dl/android/maven2/",
+             "https://plugins.gradle.org/m2/")
+    def verify_new(key):
+        group,module,version,filename=key
+        if not all(re.fullmatch(r"[A-Za-z0-9_.+~-]+",part or "") and ".." not in part for part in key):
+            return (key,False,"invalid Maven path")
+        if len(new[key])!=1:
+            return (key,False,"new artifact has ambiguous hashes")
+        expected=next(iter(new[key]))
+        suffix=group.replace(".","/")+"/"+module+"/"+version+"/"+filename
+        ordered=(origins[1],origins[0],origins[2]) if group.startswith(("androidx.","com.android.")) else origins
+        if group=="org.jetbrains.kotlin.android" and module=="org.jetbrains.kotlin.android.gradle.plugin":
+            ordered=(origins[0],)
+        problems=[]
+        for origin in ordered:
+            url=origin+suffix
+            try:
+                # Re-download the actual bytes; metadata-generated checksum alone is insufficient.
+                with urllib.request.urlopen(url,timeout=60) as response:
+                    digest=hashlib.sha256()
+                    while True:
+                        block=response.read(1024*1024)
+                        if not block: break
+                        digest.update(block)
+                    actual=digest.hexdigest()
+                    if actual==expected:
+                        return (key,True,origin+" "+actual)
+                    problems.append(origin+" hash="+actual)
+            except Exception as exc:
+                problems.append(origin+" "+type(exc).__name__+" "+str(exc))
+        return (key,False,"; ".join(problems))
+    failures=[]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for key,ok,detail in pool.map(verify_new,sorted(new.keys()-old.keys())):
+            print("PC01_NEW_ARTIFACT_PROVENANCE",":".join(key),ok,detail,flush=True)
+            if not ok: failures.append(key)
+    require(not failures,"New artifact provenance unresolved: "+str(failures))
+    print("PC01_CANDIDATE_PROVENANCE_VERIFIED",len(new.keys()-old.keys()),flush=True)
 
 if __name__=="__main__":
     mode=sys.argv[1]
