@@ -1,0 +1,62 @@
+package com.printium.consign.data
+import android.content.Context
+import android.net.Uri
+import android.system.Os
+import android.system.OsConstants
+import com.printium.consign.domain.*
+import java.io.*
+import java.nio.file.Files
+import java.util.UUID
+
+class BackupStorage(context:Context){
+    private val app=context.applicationContext
+    private val root=File(app.noBackupFilesDir,"pc06-stage")
+    fun root():File{
+        if(!root.exists())check(root.mkdirs())
+        require(root.isDirectory&&!Files.isSymbolicLink(root.toPath())&&root.canonicalFile.parentFile==app.noBackupFilesDir.canonicalFile)
+        return root
+    }
+    fun space(bytes:Long){require(bytes>=0);require(root().usableSpace>=Math.addExact(bytes,64L*1024*1024)){"Insufficient private storage"}}
+    fun stage():File{space(0);return File(root(),UUID.randomUUID().toString()).also{check(it.mkdir());require(it.canonicalFile.parentFile==root().canonicalFile)}}
+    fun safe(dir:File,name:String):File{
+        require(name.matches(Regex("[A-Za-z0-9_.-]{1,160}"))&&name!="."&&name!="..")
+        require(dir.canonicalFile.parentFile==root().canonicalFile&&!Files.isSymbolicLink(dir.toPath()))
+        return File(dir,name).also{require(it.canonicalFile.parentFile==dir.canonicalFile&&!Files.isSymbolicLink(it.toPath()))}
+    }
+    fun cleanup(dir:File){
+        require(dir.canonicalFile.parentFile==root().canonicalFile&&!Files.isSymbolicLink(dir.toPath()))
+        dir.listFiles().orEmpty().forEach{require(it.canonicalFile.parentFile==dir.canonicalFile&&!Files.isSymbolicLink(it.toPath())&&it.isFile);check(it.delete())}
+        check(dir.delete())
+    }
+    fun cleanupAll(){root().listFiles().orEmpty().forEach{dir->BackupRules.id(dir.name);cleanup(dir)}}
+    fun copy(input:InputStream,out:OutputStream,limit:Long=BackupRules.MAX_BYTES):Long{
+        val b=ByteArray(65536);var total=0L
+        while(true){val n=input.read(b);if(n<0)break;if(n==0)throw IOException("No progress");total=Math.addExact(total,n.toLong());require(total<=limit);out.write(b,0,n)}
+        out.flush();return total
+    }
+    fun download(uri:Uri,file:File){
+        require(uri.scheme=="content");require(!file.exists())
+        FileOutputStream(file).use{out->requireNotNull(app.contentResolver.openInputStream(uri)).use{copy(it,out)};out.fd.sync()}
+    }
+    fun upload(file:File,uri:Uri):Boolean{
+        require(uri.scheme=="content"&&file.isFile);BackupRules.checkedBytes(file.length())
+        requireNotNull(app.contentResolver.openOutputStream(uri,"w")).use{out->file.inputStream().use{copy(it,out)}}
+        return verifyCopy(file,uri)
+    }
+    fun verifyCopy(file:File,uri:Uri):Boolean{
+        require(uri.scheme=="content")
+        return try{
+            val hash=java.security.MessageDigest.getInstance("SHA-256")
+            val n=requireNotNull(app.contentResolver.openInputStream(uri)).use{input->
+                copy(input,object:OutputStream(){override fun write(b:Int){hash.update(b.toByte())};override fun write(b:ByteArray,off:Int,len:Int){hash.update(b,off,len)}})
+            }
+            n==file.length()&&BackupRules.hex(hash.digest())==BackupRules.digestFile(file)
+        }catch(_:Exception){false}
+    }
+    companion object{
+        fun syncDirectory(dir:File){
+            val fd=Os.open(dir.absolutePath,OsConstants.O_RDONLY or OsConstants.O_DIRECTORY,0)
+            try{Os.fsync(fd)}finally{Os.close(fd)}
+        }
+    }
+}

@@ -10,7 +10,7 @@ import java.io.File
 import java.util.UUID
 
 data class FinanceIntent(val op:String,val kind:String,val target:String,val digest:String)
-class FinanceOperationJournal(context:Context){
+class FinanceOperationJournal(context:Context, private val maintenance:MaintenanceCoordinator=MaintenanceCoordinator()){
     private val directory=context.filesDir.canonicalFile
     private val path=File(directory,"finance-pending-v1")
     private val atomic=AtomicFile(path)
@@ -31,7 +31,7 @@ class FinanceOperationJournal(context:Context){
         return FinanceIntent(fields[1],fields[2],fields[3],fields[4]).also(::validate)
     }
     suspend fun read()=withContext(Dispatchers.IO){mutex.withLock{readInside()}}
-    suspend fun begin(kind:String,target:String,digest:String)=withContext(Dispatchers.IO){mutex.withLock{
+    suspend fun begin(kind:String,target:String,digest:String)=maintenance.write{withContext(Dispatchers.IO){mutex.withLock{
         val previous=readInside()
         if(previous!=null){require(previous.kind==kind&&previous.target==target&&previous.digest==digest);previous}
         else{
@@ -40,11 +40,11 @@ class FinanceOperationJournal(context:Context){
             try{out.write(listOf("1",intent.op,kind,target,digest).joinToString("\n").toByteArray());atomic.finishWrite(out)}catch(e:Exception){atomic.failWrite(out);throw e}
             intent
         }
-    }}
-    suspend fun clear(op:String)=withContext(Dispatchers.IO){mutex.withLock{
+    }}}
+    suspend fun clear(op:String)=maintenance.write{withContext(Dispatchers.IO){mutex.withLock{
         val current=readInside()
         require(current==null||current.op==op)
         atomic.delete()
         require(readInside()==null)
-    }}
+    }}}
 }

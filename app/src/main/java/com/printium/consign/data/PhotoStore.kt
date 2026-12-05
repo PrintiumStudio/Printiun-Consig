@@ -111,6 +111,31 @@ class PhotoStore(context: Context, private val db: ConsignDatabase) {
             BitmapFactory.decodeByteArray(bytes,0,bytes.size)
         } catch (_:IOException){null} catch (_:IllegalArgumentException){null} catch (_:IllegalStateException){null}
     }
+    internal suspend fun <T> exclusive(action:suspend()->T):T=mutex.withLock{action()}
+    internal fun original(photo:Photo):ByteArray{
+        val f=file(photo.relativePath)
+        BackupRules.photo(photo.relativePath,photo.sha256,photo.mime,f.length())
+        require(f.isFile)
+        val bytes=f.readBytes()
+        require(PhotoPolicy.digest(bytes)==photo.sha256 && PhotoPolicy.signature(bytes)=="image/jpeg")
+        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+        require(bounds.outWidth in 1..PhotoPolicy.FINAL_SIDE&&bounds.outHeight in 1..PhotoPolicy.FINAL_SIDE)
+        requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size)).recycle()
+        return bytes
+    }
+    internal fun publishOriginal(photo:Photo,source:File){
+        BackupRules.photo(photo.relativePath,photo.sha256,photo.mime,source.length())
+        val bytes=source.readBytes()
+        require(PhotoPolicy.digest(bytes)==photo.sha256)
+        val target=file(photo.relativePath)
+        if(target.exists()){require(original(photo).contentEquals(bytes));return}
+        val tmp=File.createTempFile("stage-",".tmp",directory())
+        try{
+            FileOutputStream(tmp).use{it.write(bytes);it.fd.sync()}
+            check(tmp.renameTo(target));BackupStorage.syncDirectory(directory());require(original(photo).contentEquals(bytes))
+        }finally{tmp.delete()}
+    }
     suspend fun cleanup(now:Long=System.currentTimeMillis())=mutex.withLock {
         withContext(Dispatchers.IO) {
             val referenced=db.coreDao().photoPaths().toSet()

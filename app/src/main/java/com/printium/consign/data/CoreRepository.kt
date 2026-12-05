@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 
 class CoreRepository(private val db: ConsignDatabase, private val clock: () -> Long = System::currentTimeMillis) {
     private val dao = db.coreDao()
+    private val maintenance=MaintenanceCoordinator.forDatabase(db)
     companion object { const val CENTRAL = "00000000-0000-0000-0000-000000000001" }
     data class Summary(val settlements: Int, val dueCents: Long)
     data class CountInput(val productId: String, val counted: Long, val sold: Long, val lost: Long,
@@ -21,11 +22,11 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
     fun summaries(): Flow<Summary> = dao.observeSettlements().map { rows ->
         Summary(rows.size, rows.fold(0L) { total, s -> Money.add(total, s.printiumDueCents) })
     }
-    suspend fun initialize() = db.withTransaction {
+    suspend fun initialize() = maintenance.write { db.withTransaction {
         if (dao.settings() == null) dao.insertSettings(Settings())
         if (dao.location(CENTRAL) == null) dao.insertLocation(Location(CENTRAL, "CENTRAL", null))
         check(dao.centralCount() == 1)
-    }
+    } }
     private fun id(key: String) = UUID.nameUUIDFromBytes(key.toByteArray(UTF_8)).toString()
     private fun clean(value: String): String = value.trim().also { require(it.isNotEmpty() && it.length <= 200) }
     private fun normalized(value: String) = clean(value).uppercase(Locale.ROOT)
@@ -38,7 +39,7 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
         return try {
             require(op.isNotBlank() && op.length <= 160)
             val hash = digest(listOf(action) + payload)
-            db.withTransaction {
+            maintenance.write { db.withTransaction {
                 val prior = dao.audit(op)
                 if (prior != null) {
                     if (prior.requestDigest != hash) reject(Failure.DUPLICATE_CONFLICT)
@@ -47,7 +48,7 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
                 val ref = body(id(op))
                 dao.insertAudit(AuditEvent(id("audit:$op"), op, ref, action, clock(), auditReason, hash, ref))
                 OperationResult.Success(ref)
-            }
+            } }
         } catch (e: RuleViolation) { OperationResult.Rejected(e.failure) }
           catch (_: DateTimeParseException) { OperationResult.Rejected(Failure.INVALID_INPUT) }
           catch (_: ArithmeticException) { OperationResult.Rejected(Failure.INVALID_INPUT) }
