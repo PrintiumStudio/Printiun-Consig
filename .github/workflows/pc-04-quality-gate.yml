@@ -110,6 +110,17 @@ jobs:
             ${{ runner.temp }}/pc04-apks/test.apk
             ${{ runner.temp }}/pc04-apks/commit.txt
             ${{ runner.temp }}/pc04-apks/SHA256SUMS
+      - name: Collect and validate actual Room v3 export
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -f app/schemas/com.printium.consign.data.ConsignDatabase/3.json; then
+            python3 scripts/verify-pc04.py generated
+          else
+            echo "PC04_SCHEMA_V3_NOT_GENERATED"
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

@@ -18,17 +18,19 @@ class ReceiptPdfWriter(private val context:Context){
     fun render(receipt:ReceiptSnapshot,file:File){
         val pages=ReceiptRules.pages(ReceiptRules.lines(receipt))
         val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{textSize=10f;typeface=Typeface.MONOSPACE}
-        PdfDocument().use{pdf->
+        val pdf=PdfDocument()
+        try{
             pages.forEachIndexed{index,lines->
                 val page=pdf.startPage(PdfDocument.PageInfo.Builder(612,792,index+1).create())
+                try{
                 val c=page.canvas
                 c.drawText("PRINTIUM 3D CONSIGN | ACERTO / SETTLEMENT",36f,36f,paint)
                 lines.forEachIndexed{i,line->require(paint.measureText(line)<=540f);c.drawText(line,36f,64f+i*15f,paint)}
                 c.drawText("Página / Page "+(index+1)+"/"+pages.size+" | "+receipt.id.take(60),36f,760f,paint)
-                pdf.finishPage(page)
+                }finally{pdf.finishPage(page)}
             }
             file.outputStream().use{out->pdf.writeTo(out);out.fd.sync()}
-        }
+        }finally{pdf.close()}
         require(file.length() in 1..MAX_BYTES)
         ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use{descriptor->
             PdfRenderer(descriptor).use{renderer->require(renderer.pageCount==pages.size)}
