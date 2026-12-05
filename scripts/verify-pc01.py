@@ -102,35 +102,73 @@ def junit(directory,minimum):
     print(f"JUnit evidence: {len(names)} distinct passing cases")
 
 def offline():
+    # This procedure targets only the disposable Android emulator in CI.
     def adb(*args, check=True):
-        return subprocess.run(["adb", *args], text=True, capture_output=True,
-                              check=check, timeout=60)
+        result=subprocess.run(["adb", *args], text=True, capture_output=True,
+                              check=False, timeout=60)
+        if check:
+            require(result.returncode==0,"ADB failed: "+str(args)+" "+result.stderr)
+        return result
     def shell(*args, check=True):
         return adb("shell", *args, check=check)
+    def setting(key):
+        return shell("settings","get","global",key).stdout.strip()
     adb("wait-for-device")
-    # Modern Android exposes a supported shell command; older Google APIs
-    # test images may require an emulator-only root shell for the protected broadcast.
-    result = shell("cmd", "connectivity", "airplane-mode", "enable", check=False)
-    if result.returncode or re.search(r"unknown|exception|not found|denied|error", result.stdout + result.stderr, re.I):
-        adb("root")
-        adb("wait-for-device")
-        require(shell("id", "-u").stdout.strip() == "0", "emulator root unavailable for legacy airplane-mode toggle")
-        shell("settings", "put", "global", "airplane_mode_on", "1")
-        shell("am", "broadcast", "-a", "android.intent.action.AIRPLANE_MODE", "--ez", "state", "true")
-    shell("svc", "wifi", "disable")
-    shell("svc", "data", "disable")
-    for _ in range(15):
-        airplane = shell("settings", "get", "global", "airplane_mode_on").stdout.strip()
-        wifi = shell("settings", "get", "global", "wifi_on").stdout.strip()
-        data = shell("settings", "get", "global", "mobile_data").stdout.strip()
-        connectivity = shell("dumpsys", "connectivity").stdout
-        default = re.search(r"Active default network:\s*([^\r\n]+)", connectivity, re.I)
-        if airplane == "1" and wifi == "0" and data == "0" and default and default.group(1).strip().lower() in ("none", "null", "-1"):
-            print("Offline emulator verified: airplane=1 wifi=0 mobile_data=0; active default network absent")
+    require(adb("devices").stdout.count("emulator-")==1,"Expected exactly one CI emulator")
+    require(shell("getprop","ro.kernel.qemu").stdout.strip()=="1" or
+            shell("getprop","ro.boot.qemu").stdout.strip()=="1","Refusing non-emulator device")
+    if setting("airplane_mode_on")!="1":
+        result=shell("cmd","connectivity","airplane-mode","enable",check=False)
+        if result.returncode or re.search(r"unknown|exception|not found|denied|error",result.stdout+result.stderr,re.I) or setting("airplane_mode_on")!="1":
+            adb("root")
+            adb("wait-for-device")
+            require(shell("id","-u").stdout.strip()=="0","Legacy emulator root unavailable")
+            shell("settings","put","global","airplane_mode_on","1")
+            shell("am","broadcast","-a","android.intent.action.AIRPLANE_MODE","--ez","state","true")
+    # Allow airplane-mode transition to finish before invoking extra services.
+    # Do not invoke legacy svc wifi when Wi-Fi is already disabled (API26 returned 137).
+    for _ in range(10):
+        if setting("airplane_mode_on")=="1" and setting("wifi_on")=="0":
+            break
+        time.sleep(2)
+    if setting("wifi_on")!="0":
+        result=shell("cmd","wifi","set-wifi-enabled","disabled",check=False)
+        if result.returncode or setting("wifi_on")!="0":
+            result=shell("svc","wifi","disable",check=False)
+            print("PC01_WIFI_DISABLE",result.returncode,result.stderr,flush=True)
+    # mobile_data is a saved user preference, not the actual connection state.
+    # Require airplane mode, Wi-Fi disabled, no active default network AND no
+    # default route in the device's routing tables. Fail closed on query errors.
+    # svc data is best effort; actual network state is the acceptance criterion.
+    if setting("mobile_data")!="0":
+        result=shell("svc","data","disable",check=False)
+        print("PC01_DATA_DISABLE",result.returncode,result.stderr,flush=True)
+    consecutive=0
+    for _ in range(20):
+        airplane=setting("airplane_mode_on")
+        wifi=setting("wifi_on")
+        data=setting("mobile_data")
+        connectivity=shell("dumpsys","connectivity").stdout
+        default=re.search(r"Active default network:\s*([^\r\n]+)",connectivity,re.I)
+        # Android may have dormant routes in non-default tables. Query main
+        # table plus effective route lookup, rather than assuming preference=connection.
+        # A default route on main or an effective route to a public address fails.
+        routes4=shell("ip","-4","route","show","table","main").stdout
+        routes6=shell("ip","-6","route","show","table","main").stdout
+        route4=shell("ip","-4","route","get","1.1.1.1",check=False)
+        route6=shell("ip","-6","route","get","2606:4700:4700::1111",check=False)
+        def unreachable(result):
+            return result.returncode!=0 and bool(re.search(r"network is unreachable|no route to host",result.stdout+result.stderr,re.I))
+        no_route=not re.search(r"(?m)^default\b",routes4+"\n"+routes6) and unreachable(route4) and unreachable(route6)
+        no_default=default is not None and default.group(1).strip().lower() in ("none","null","-1")
+        ok=airplane=="1" and wifi=="0" and no_default and no_route
+        consecutive=consecutive+1 if ok else 0
+        print("PC01_OFFLINE_STATE",airplane,wifi,data,"default="+(default.group(1) if default else "unknown"),"no_route="+str(no_route),flush=True)
+        if consecutive>=2:
+            print("Offline emulator verified twice: airplane enabled, Wi-Fi disabled, no active default network, no IPv4/IPv6 route to public addresses")
             return
         time.sleep(2)
-    raise SystemExit("Could not verify fully offline emulator: airplane=%s wifi=%s data=%s active_default=%s" %
-                     (airplane, wifi, data, default.group(1) if default else "unavailable"))
+    raise SystemExit("Could not verify fully offline emulator; see PC01_OFFLINE_STATE evidence")
 
 def provenance():
     # Compare the exact marker bytes from two official repositories against the committed checksum.
