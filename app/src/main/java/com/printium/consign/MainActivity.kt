@@ -33,11 +33,27 @@ class MainActivity : ComponentActivity() {
                 OperationsViewModel::class.java->OperationsViewModel(app.repository,app.operations) as T
                 FinanceViewModel::class.java->FinanceViewModel(app.repository,app.finance,app.financeJournal,app.receiptWriter) as T
                 PlanningViewModel::class.java->PlanningViewModel(app.repository,app.planning,app.planningJournal) as T
+                DashboardViewModel::class.java->DashboardViewModel(app.repository,app.reports,app.reportCsv,app.reportPdf) as T
+                BackupViewModel::class.java->BackupViewModel(app.backup,app.maintenance) as T
                 else->error("Unknown ViewModel")
             }
         }
         setContent {
             MaterialTheme {
+                var startup by remember{mutableStateOf<Boolean?>(null)}
+                var startupAttempt by remember{mutableIntStateOf(0)}
+                LaunchedEffect(startupAttempt){startup=app.ensureStartup()}
+                if(startup!=true){
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)){
+                        Text(if(startup==null)"Verificando recuperação..." else "Recuperação necessária. Dados preservados; nenhuma gravação permitida.")
+                        if(startup==false)Button({startup=null;startupAttempt++}){Text("Verificar novamente")}
+                    }
+                    return@MaterialTheme
+                }
+                val dashboard:DashboardViewModel=viewModel(factory=factory)
+                val backup:BackupViewModel=viewModel(factory=factory)
+                val ds by dashboard.state.collectAsStateWithLifecycle()
+                val bs by backup.state.collectAsStateWithLifecycle()
                 val core:CoreViewModel=viewModel(factory=factory)
                 val model:CatalogViewModel=viewModel(factory=factory)
                 val operations:OperationsViewModel=viewModel(factory=factory)
@@ -78,20 +94,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(selected){if(selected!=null && state.selectedId!=selected)model.select(requireNotNull(selected))}
-                fun back(){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";"financeReview"->"count";"payment","receipt"->"financeDetail";"count","financeDetail"->"finance";"planReview"->planningReturn;"ranking","replenish","rotation","production","planHistory"->"planning";else->"home"}}}
-                BackHandler(route!="home"&&!state.busy&&!os.busy&&!fs.busy&&!ps.busy){back()}
+                fun back(){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";"financeReview"->"count";"payment","receipt"->"financeDetail";"count","financeDetail"->"finance";"planReview"->planningReturn;"reportPreview"->"reports";"restoreReview"->"backup";"ranking","replenish","rotation","production","planHistory"->"planning";else->"home"}}}
+                DisposableEffect(route){if(route in setOf("backup","restoreReview"))window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}}
+                BackHandler(route!="home"){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){if(route=="restoreReview")backup.discard{route="backup"}else back()}}
                 Column(Modifier.fillMaxSize().safeDrawingPadding()){
+                    if(route !in setOf("backup","restoreReview")){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                        TextButton({route="home"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Início")}
-                        TextButton({tab="catalog";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Catálogo")}
-                        TextButton({tab="inventory";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Estoque")}
-                        TextButton({planningHome()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Planejar")}
+                        TextButton({dashboard.load();route="home"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Início")}
+                        TextButton({tab="catalog";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Catálogo")}
+                        TextButton({tab="inventory";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Estoque")}
+                        TextButton({planningHome()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Planejar")}
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                        TextButton({merchants()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Comércios")}
-                        TextButton({operations.deliveryOptions();route="delivery"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Entregas")}
-                        TextButton({financeList()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Acertos")}
-                        TextButton({page=0;operations.schedule();route="agenda"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy){Text("Agenda")}
+                        TextButton({merchants()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Comércios")}
+                        TextButton({operations.deliveryOptions();route="delivery"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Entregas")}
+                        TextButton({financeList()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Acertos")}
+                        TextButton({page=0;operations.schedule();route="agenda"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Agenda")}
+                    }
                     }
                     Box(Modifier.weight(1f)){
                         when(route){
@@ -117,7 +136,13 @@ class MainActivity : ComponentActivity() {
                             "standEdit"->os.stand?.let{s->val frozen=rememberSaveable(s.id,saver=listSaver<Stand,Any>(save={listOf(it.id,it.merchantId,it.normalizedCode,it.capacity,it.installedDate,it.active)},restore={Stand(it[0] as String,it[1] as String,it[2] as String,it[3] as Long,it[4] as String,it[5] as Boolean)})){s};StandEditorScreen(frozen,os.busy,os.message,{d->operations.saveStand(frozen.merchantId,frozen,d){stand(frozen.id)}},{stand(frozen.id)})}?:CircularProgressIndicator()
                             "delivery"->DeliveryScreen(os,{a,b->operations.preview(a,b)},{p,l,r->operations.deliver(p,l,r){route="home"}},{route="home"},operations::deliveryOptions,operations::preview)
                             "agenda"->VisitScheduleScreen(os,::stand,{route="home"},{page++;operations.schedule(page)},{page=maxOf(0,page-1);operations.schedule(page)})
-                            "home"->CoreScreen(core.state.collectAsStateWithLifecycle().value,core::retry)
+                            "home"->DashboardScreen(ds,{dashboard.load(it)},dashboard::preset,{route="reports"},{route="backup"})
+                            "reports"->ReportsScreen(ds,{k,f,p->dashboard.report(k,f,p){route="reportPreview"}},{route="home"})
+                            "reportPreview"->ds.report?.let{r->ReportPreviewScreen(r,ds.busy,ds.message,{u,f->dashboard.export(r,u,f)},{route="reports"})}?:Text("Gere uma nova prévia.")
+                            "backup"->BackupScreen(bs,backup::export,backup::verify,{u,p->backup.inspect(u,p){route="restoreReview"}},{dashboard.load();route="home"})
+                            "restoreReview"->RestoreReviewScreen(bs,backup::safety,{phrase->backup.restore(phrase){
+                                route="home";selected=null;merchantId="";standId="";planningStand="";financeVisit="";viewModelStore.clear();recreate()
+                            }},{backup.discard{route="backup"}})
                             "catalog","inventory"->CatalogScreen(state,model::filter,{id->selected=id;model.select(id);route="detail"},{model.clearMessage();route="new"},route=="inventory")
                             "new"->ProductEditorScreen(null,state.busy,state.message,{input,uri,remove->model.save(null,input,uri,remove){route=tab}},{back()})
                             "editor"->state.product?.let{p->

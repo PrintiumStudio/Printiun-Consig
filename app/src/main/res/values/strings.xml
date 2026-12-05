@@ -16,4 +16,6 @@
     <string name="operations_title">Comércios e expositores</string>
     <string name="finance_title">Acertos semanais</string>
     <string name="planning_title">Planejamento inteligente</string>
+    <string name="dashboard_title">Painel executivo</string>
+    <string name="backup_title">Backup protegido</string>
 </resources>
