@@ -15,7 +15,11 @@ object BackupRules {
     const val MAX_CELL=65536
     const val FRAME=1024*1024
     const val ITERATIONS=600000
-    fun password(p:CharArray){require(p.size in 12..128);require(p.concatToString().codePoints().allMatch{it !in 0xD800..0xDFFF})}
+    fun password(p:CharArray){
+        require(p.size in 12..128)
+        var i=0
+        while(i<p.size){if(Character.isHighSurrogate(p[i])){require(i+1<p.size&&Character.isLowSurrogate(p[i+1]));i+=2}else{require(!Character.isLowSurrogate(p[i]));i++}}
+    }
     fun hash(bytes:ByteArray)=hex(MessageDigest.getInstance("SHA-256").digest(bytes))
     fun hex(b:ByteArray)=b.joinToString(""){"%02x".format(Locale.ROOT,it.toInt() and 255)}
     fun digestFile(file:File):String=file.inputStream().use{input->val d=MessageDigest.getInstance("SHA-256");val b=ByteArray(65536);while(true){val n=input.read(b);if(n<0)break;d.update(b,0,n)};hex(d.digest())}

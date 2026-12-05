@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
                             "standEdit"->os.stand?.let{s->val frozen=rememberSaveable(s.id,saver=listSaver<Stand,Any>(save={listOf(it.id,it.merchantId,it.normalizedCode,it.capacity,it.installedDate,it.active)},restore={Stand(it[0] as String,it[1] as String,it[2] as String,it[3] as Long,it[4] as String,it[5] as Boolean)})){s};StandEditorScreen(frozen,os.busy,os.message,{d->operations.saveStand(frozen.merchantId,frozen,d){stand(frozen.id)}},{stand(frozen.id)})}?:CircularProgressIndicator()
                             "delivery"->DeliveryScreen(os,{a,b->operations.preview(a,b)},{p,l,r->operations.deliver(p,l,r){route="home"}},{route="home"},operations::deliveryOptions,operations::preview)
                             "agenda"->VisitScheduleScreen(os,::stand,{route="home"},{page++;operations.schedule(page)},{page=maxOf(0,page-1);operations.schedule(page)})
-                            "home"->DashboardScreen(ds,{dashboard.load(it)},dashboard::preset,{route="reports"},{route="backup"})
+                            "home"->DashboardScreen(ds,{dashboard.load(it)},dashboard::preset,{route="reports"},{if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy)route="backup"})
                             "reports"->ReportsScreen(ds,{k,f,p->dashboard.report(k,f,p){route="reportPreview"}},{route="home"})
                             "reportPreview"->ds.report?.let{r->ReportPreviewScreen(r,ds.busy,ds.message,{u,f->dashboard.export(r,u,f)},{route="reports"})}?:Text("Gere uma nova prévia.")
                             "backup"->BackupScreen(bs,backup::export,backup::verify,{u,p->backup.inspect(u,p){route="restoreReview"}},{dashboard.load();route="home"})

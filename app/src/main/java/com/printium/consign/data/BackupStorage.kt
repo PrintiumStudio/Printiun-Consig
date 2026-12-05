@@ -8,7 +8,15 @@ import java.io.*
 import java.nio.file.Files
 import java.util.UUID
 
-class BackupStorage(context:Context){
+interface BackupTransport{
+    fun input(uri:Uri):InputStream
+    fun output(uri:Uri):OutputStream
+}
+class SafBackupTransport(private val context:Context):BackupTransport{
+    override fun input(uri:Uri)=requireNotNull(context.contentResolver.openInputStream(uri))
+    override fun output(uri:Uri)=requireNotNull(context.contentResolver.openOutputStream(uri,"w"))
+}
+class BackupStorage(context:Context,private val transport:BackupTransport=SafBackupTransport(context)){
     private val app=context.applicationContext
     private val root=File(app.noBackupFilesDir,"pc06-stage")
     fun root():File{
@@ -36,11 +44,11 @@ class BackupStorage(context:Context){
     }
     fun download(uri:Uri,file:File){
         require(uri.scheme=="content");require(!file.exists())
-        FileOutputStream(file).use{out->requireNotNull(app.contentResolver.openInputStream(uri)).use{copy(it,out)};out.fd.sync()}
+        FileOutputStream(file).use{out->transport.input(uri).use{copy(it,out)};out.fd.sync()}
     }
     fun upload(file:File,uri:Uri):Boolean{
         require(uri.scheme=="content"&&file.isFile);BackupRules.checkedBytes(file.length())
-        requireNotNull(app.contentResolver.openOutputStream(uri,"w")).use{out->file.inputStream().use{copy(it,out)}}
+        transport.output(uri).use{out->file.inputStream().use{copy(it,out)}}
         return verifyCopy(file,uri)
     }
     fun verifyCopy(file:File,uri:Uri):Boolean{

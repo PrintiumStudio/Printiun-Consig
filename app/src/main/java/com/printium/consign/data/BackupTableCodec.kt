@@ -81,9 +81,9 @@ object BackupTableCodec{
             db.execSQL("DELETE FROM "+q(t.name))
         }
     }
-    fun import(db:SupportSQLiteDatabase,dir:File,m:BackupManifest,replace:Boolean){
+    fun import(db:SupportSQLiteDatabase,dir:File,m:BackupManifest,replace:Boolean,checkpoint:(String)->Unit={}){
         BackupRules.manifest(m,tables.map{it.name})
-        if(replace)clear(db)
-        for((index,t) in tables.withIndex())insert(db,t,File(dir,"table-"+index),m.tables[index])
+        if(replace){clear(db);checkpoint("AFTER_CLEAR")}
+        for((index,t) in tables.withIndex()){insert(db,t,File(dir,"table-"+index),m.tables[index]);checkpoint("TABLE_"+t.name)}
     }
 }

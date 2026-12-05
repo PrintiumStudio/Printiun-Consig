@@ -13,8 +13,9 @@ data class SafetyBackup internal constructor(internal val uri:Uri,val digest:Str
 
 class BackupRepository(private val context:Context,private val db:ConsignDatabase,private val photos:PhotoStore,
     private val finance:FinanceOperationJournal,private val planning:PlanningOperationJournal,
-    private val gate:MaintenanceCoordinator=MaintenanceCoordinator.forDatabase(db)){
-    private val storage=BackupStorage(context)
+    private val gate:MaintenanceCoordinator=MaintenanceCoordinator.forDatabase(db),private val transport:BackupTransport=SafBackupTransport(context)){
+    internal var checkpoint:(String)->Unit={}
+    private val storage=BackupStorage(context,transport)
     private val snapshots=BackupSnapshotRepository(db,photos,storage)
     private val validator=RestoreValidator(context,storage)
     private val journal=RestoreRecoveryJournal(context)
@@ -69,7 +70,7 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
     private fun verifySafety(s:SafetyBackup){
         require(s.receipt.verified&&s.uri.scheme=="content")
         val hash=java.security.MessageDigest.getInstance("SHA-256");var n=0L
-        requireNotNull(context.contentResolver.openInputStream(s.uri)).use{input->
+        transport.input(s.uri).use{input->
             val b=ByteArray(65536);while(true){val k=input.read(b);if(k<0)break;require(k>0);n=Math.addExact(n,k.toLong());BackupRules.checkedBytes(n);hash.update(b,0,k)}
         }
         require(n==s.bytes&&BackupRules.hex(hash.digest())==s.cipherHash)
@@ -85,18 +86,22 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
             gate.blockForRecovery()
             journal.prepare(marker)
             try{
+                checkpoint("PREPARED")
                 // Read photo metadata from validated table via temporary Room; paths are SHA-addressed and IDs live in DB.
                 for(e in s.manifest.photos){
                     val f=storage.safe(s.dir,e.name)
                     photos.publishOriginal(Photo("unused",e.name,"image/jpeg",e.hash),f)
                 }
+                checkpoint("PHOTOS_PUBLISHED")
                 db.withTransaction{
                     val sql=db.openHelper.writableDatabase
-                    BackupTableCodec.import(sql,s.dir,s.manifest,true)
+                    BackupTableCodec.import(sql,s.dir,s.manifest,true,checkpoint)
                     validator.check(sql);validator.finance(db)
                     val proof=storage.stage()
                     try{require(snapshots.entries(sql,proof,false).digest==marker.after)}finally{storage.cleanup(proof)}
+                    checkpoint("BEFORE_COMMIT")
                 }
+                checkpoint("AFTER_COMMIT")
                 require(snapshots.fingerprint().digest==marker.after)
                 journal.clear();gate.recovered()
             }catch(e:Exception){
@@ -118,6 +123,7 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
                     require(actual==marker.before||actual==marker.after){"Uncertain restore; preserve current database"}
                     journal.clear()
                 }
+                context.databaseList().filter{it.matches(Regex("pc06-scratch-[a-f0-9-]{36}\\\\.db"))}.forEach{context.deleteDatabase(it)}
                 storage.cleanupAll()
                 gate.recovered()
             }
