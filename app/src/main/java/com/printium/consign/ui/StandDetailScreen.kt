@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.printium.consign.data.Visit
 import java.time.LocalDate
 
-@Composable fun StandDetailScreen(state:OperationsState,edit:()->Unit,activate:(Boolean)->Unit,open:(String,String)->Unit,cancel:(Visit,String)->Unit,refresh:(Visit,String)->Unit,back:()->Unit,nextPage:()->Unit,previousPage:()->Unit){
+@Composable fun StandDetailScreen(state:OperationsState,edit:()->Unit,activate:(Boolean)->Unit,open:(String,String)->Unit,cancel:(Visit,String)->Unit,refresh:(Visit,String)->Unit,back:()->Unit,nextPage:()->Unit,previousPage:()->Unit,settlement:(String)->Unit={}){
     val s=state.stand
     if(s==null){Text(state.message?:"Carregando expositor");return}
     var start by rememberSaveable(s.id){mutableStateOf(LocalDate.now().minusDays(6).toString())}
@@ -23,7 +23,7 @@ import java.time.LocalDate
             Text("Estoque por SKU")}
         items(state.stock.size){i->val row=state.stock[i];Text(row.skuNormalized+" — "+row.qty)}
         item{Text("Visitas");OutlinedTextField(start,{start=it},label={Text("Início AAAA-MM-DD")});OutlinedTextField(end,{end=it},label={Text("Fim AAAA-MM-DD")});Button({open(start,end)},enabled=s.active&&!state.busy){Text("Abrir visita")};OutlinedTextField(reason,{reason=it},label={Text("Motivo de cancelamento/recontagem")})}
-        items(state.visits.size){i->val v=state.visits[i];Text(v.periodStart+" — "+v.periodEnd+" "+v.status);if(v.status=="OPEN")Row{TextButton({cancel(v,reason)},enabled=!state.busy&&reason.isNotBlank()){Text("Cancelar visita")};TextButton({refresh(v,reason)},enabled=!state.busy&&reason.isNotBlank()){Text("Atualizar contagem")}}}
+        items(state.visits.size){i->val v=state.visits[i];Text(v.periodStart+" — "+v.periodEnd+" "+v.status);TextButton({settlement(v.id)},enabled=!state.busy){Text("Contagem / acerto")};if(v.status=="OPEN")Row{TextButton({cancel(v,reason)},enabled=!state.busy&&reason.isNotBlank()){Text("Cancelar visita")};TextButton({refresh(v,reason)},enabled=!state.busy&&reason.isNotBlank()){Text("Atualizar contagem")}}}
         item{Text("Movimentações")}
         items(state.ledger.size){i->val l=state.ledger[i];Text(l.type+" "+l.qty+" — "+l.reason+"\nReferência: "+l.referenceId)}
         item{Row{TextButton(previousPage){Text("Anterior")};TextButton(nextPage,enabled=maxOf(state.ledger.size,state.stock.size,state.visits.size)==100){Text("Próxima")};TextButton(back){Text("Voltar")}}}

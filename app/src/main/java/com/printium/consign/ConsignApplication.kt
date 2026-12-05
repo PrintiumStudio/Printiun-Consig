@@ -8,5 +8,8 @@ class ConsignApplication : Application() {
     val repository by lazy { CoreRepository(db) }
     val catalog by lazy { CatalogReadRepository(db) }
     val operations by lazy { MerchantReadRepository(db) }
+    val finance by lazy { FinanceReadRepository(db) }
+    val financeJournal by lazy { FinanceOperationJournal(this) }
+    val receiptWriter by lazy { ReceiptPdfWriter(this) }
     val photos by lazy { PhotoStore(this,db) }
 }
