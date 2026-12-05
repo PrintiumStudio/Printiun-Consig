@@ -16,6 +16,7 @@ object ReplenishmentRules{
         require(horizon in 1..28&&buffer in 0..100&&targets.size<=100&&targets.keys.all{id->s.products.any{it.id==id&&it.active}})
         require(s.occupied in 0..s.stand.capacity)
         var free=s.stand.capacity-s.occupied
+        var deliveryFree=free
         val candidates=s.products.filter{it.active}.map{p->
             require(p.standQty>=0&&p.centralQty>=0)
             val e=s.demand[p.id]?:ObservedDemand()
@@ -25,8 +26,8 @@ object ReplenishmentRules{
         }.sortedWith(compareByDescending<ReplenishmentLine>{it.product.standQty==0L&&it.evidence.sold>0}.thenByDescending{it.need}.thenBy{it.product.sku}.thenBy{it.product.id})
         return candidates.map{r->
             val feasible=minOf(r.need,free);free-=feasible
-            val proposed=minOf(feasible,r.product.centralQty)
-            r.copy(feasible=feasible,proposed=proposed,spaceShortage=r.need-feasible,centralShortage=feasible-proposed,
+            val proposed=minOf(r.need,deliveryFree,r.product.centralQty);deliveryFree-=proposed
+            r.copy(feasible=feasible,proposed=proposed,spaceShortage=r.need-feasible,centralShortage=maxOf(0,feasible-r.product.centralQty),
                 thresholdWarning=proposed>0&&r.product.threshold?.let{r.product.centralQty-proposed<=it}==true)
         }
     }

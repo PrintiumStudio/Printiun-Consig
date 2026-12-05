@@ -44,8 +44,9 @@ class PlanningReadRepository(private val db:ConsignDatabase,private val clock:Cl
         for(id in selected){
             val s=standUnsafe(id,w)
             if(s.open||!s.stand.active||!s.merchant.active){blocked.add(id);continue}
-            count=Math.addExact(count,s.products.size);SalesRankingRules.bounded(count)
-            plans.add(id to ReplenishmentRules.plan(s,horizon,buffer,targets[id].orEmpty()))
+            val rows=ReplenishmentRules.plan(s,horizon,buffer,targets[id].orEmpty()).filter{it.need>0||it.product.id in reserves}
+            count=Math.addExact(count,rows.size);SalesRankingRules.bounded(count)
+            plans.add(id to rows)
         }
         ProductionRules.consolidate(plans,reserves,blocked)
     }
@@ -75,7 +76,7 @@ class PlanningReadRepository(private val db:ConsignDatabase,private val clock:Cl
             require(r.returns.isEmpty()&&r.window!=null)
             val plan=ReplenishmentRules.plan(s,r.horizon,r.buffer,r.targets).associateBy{it.product.id}
             // Chosen quantities can be lower than suggestion, never greater than approved target/available capacity.
-            for(l in r.deliveries){
+            for(l in r.deliveries.sortedBy{it.productId}){
                 val line=plan[l.productId]?:throw RuleViolation(Failure.NOT_FOUND)
                 require(line.target!=null&&l.qty<=line.need)
                 context.addAll(listOf(l.productId,line.target.toString(),line.evidence.sold.toString(),line.evidence.days.toString(),line.evidence.visits.toString(),line.evidence.censored.toString(),line.evidence.inconsistent.toString(),line.evidence.lastEnd.orEmpty()))
