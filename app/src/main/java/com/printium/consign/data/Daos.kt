@@ -1,6 +1,8 @@
 package com.printium.consign.data
 
 import androidx.room.*
+import com.printium.consign.domain.StandStock
+import com.printium.consign.domain.LocationOption
 import kotlinx.coroutines.flow.Flow
 import com.printium.consign.domain.CatalogItem
 import com.printium.consign.domain.LocationQuantity
@@ -37,6 +39,26 @@ internal interface CoreDao {
     @Query("""SELECT * FROM stock_movements WHERE productId=:id AND (:location='' OR fromLocationId=:location OR toLocationId=:location)
         AND (:type='' OR type=:type) AND occurredAt BETWEEN :start AND :end ORDER BY occurredAt DESC,id DESC LIMIT :limit OFFSET :offset""")
     fun observeLedger(id:String,location:String,type:String,start:Long,end:Long,limit:Int,offset:Long): Flow<List<StockMovement>>
+    @Query("""SELECT * FROM merchants WHERE (:status='ALL' OR active=CASE WHEN :status='ACTIVE' THEN 1 ELSE 0 END)
+        AND (:day=0 OR visitDay=:day) AND (name LIKE :pattern ESCAPE '\' OR contact LIKE :pattern ESCAPE '\' OR address LIKE :pattern ESCAPE '\')
+        ORDER BY name COLLATE NOCASE,id LIMIT :limit OFFSET :offset""")
+    fun observeMerchants(pattern:String,status:String,day:Int,limit:Int,offset:Long): Flow<List<Merchant>>
+    @Query("SELECT * FROM merchants WHERE id=:id") fun observeMerchant(id:String): Flow<Merchant?>
+    @Query("SELECT * FROM stands WHERE merchantId=:id ORDER BY normalizedCode,id LIMIT 100 OFFSET :offset") fun observeStands(id:String,offset:Long):Flow<List<Stand>>
+    @Query("SELECT * FROM stands WHERE id=:id") fun observeStand(id:String):Flow<Stand?>
+    @Query("SELECT * FROM stands WHERE merchantId=:id") suspend fun merchantStands(id:String):List<Stand>
+    @Query("SELECT COUNT(*) FROM visits v JOIN stands s ON s.id=v.standId WHERE s.merchantId=:id AND v.status='OPEN'") suspend fun merchantOpenVisits(id:String):Int
+    @Query("SELECT COUNT(*) FROM visits WHERE standId=:id AND status='OPEN'") suspend fun standOpenVisits(id:String):Int
+    @Update suspend fun updateStand(value:Stand)
+    @Query("""SELECT b.productId,p.skuNormalized,p.name,b.qty,p.active FROM stock_balances b JOIN products p ON p.id=b.productId
+        WHERE b.locationId=:id AND b.qty>0 ORDER BY p.skuNormalized,p.id LIMIT 100 OFFSET :offset""") suspend fun locationStock(id:String,offset:Long):List<StandStock>
+    @Query("""SELECT l.id, CASE WHEN l.type='CENTRAL' THEN 'Central' ELSE s.normalizedCode || ' — ' || m.name END AS label,l.standId
+        FROM locations l LEFT JOIN stands s ON s.id=l.standId LEFT JOIN merchants m ON m.id=s.merchantId
+        WHERE l.type='CENTRAL' OR (s.active=1 AND m.active=1) ORDER BY l.type,l.id LIMIT 100 OFFSET :offset""") suspend fun locationOptions(offset:Long):List<LocationOption>
+    @Query("SELECT * FROM visits WHERE standId=:id ORDER BY createdAt DESC,id DESC LIMIT 100 OFFSET :offset") fun observeStandVisits(id:String,offset:Long):Flow<List<Visit>>
+    @Query("SELECT * FROM stock_movements WHERE fromLocationId=:id OR toLocationId=:id ORDER BY occurredAt DESC,id DESC LIMIT 100 OFFSET :offset") fun observeStandMovements(id:String,offset:Long):Flow<List<StockMovement>>
+    @Query("SELECT * FROM stock_movements WHERE referenceId=:id ORDER BY id LIMIT 100 OFFSET :offset") suspend fun deliveryMovements(id:String,offset:Long):List<StockMovement>
+    @Query("SELECT * FROM merchants WHERE active=1 ORDER BY id LIMIT 100 OFFSET :offset") suspend fun activeMerchants(offset:Long):List<Merchant>
     @Insert suspend fun insertMerchant(value: Merchant)
     @Query("SELECT * FROM merchants WHERE id=:id") suspend fun merchant(id: String): Merchant?
     @Update suspend fun updateMerchant(value: Merchant)

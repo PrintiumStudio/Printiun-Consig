@@ -151,6 +151,83 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
             dao.insertStand(Stand(ref,merchantId,key,capacity,date))
             dao.insertLocation(Location(id("location:$ref"),"STAND",ref)); ref
         }
+    private fun merchantFields(m:Merchant)=listOf(m.id,m.name,m.contact,m.address,m.commissionBps.toString(),m.visitDay.toString(),m.active.toString())
+    private fun standFields(s:Stand)=listOf(s.id,s.merchantId,s.normalizedCode,s.capacity.toString(),s.installedDate,s.active.toString())
+    suspend fun editMerchant(op:String,expected:Merchant,draft:MerchantDraft)=perform(op,"MERCHANT_EDIT",
+        merchantFields(expected)+listOf(draft.name,draft.contact,draft.address,draft.commissionBps.toString(),draft.visitDay.toString())){
+        val current=dao.merchant(expected.id)?:missing()
+        MerchantRules.checkSnapshot(expected,current)
+        val next=MerchantRules.edit(current,draft)
+        if(next.commissionBps!=current.commissionBps && dao.merchantOpenVisits(current.id)>0)reject(Failure.OPEN_VISIT)
+        dao.updateMerchant(next);current.id
+    }
+    suspend fun setMerchantActive(op:String,expected:Merchant,active:Boolean)=perform(op,"MERCHANT_ACTIVE",merchantFields(expected)+active.toString()){
+        val current=dao.merchant(expected.id)?:missing()
+        MerchantRules.checkSnapshot(expected,current)
+        if(!active){
+            if(dao.merchantOpenVisits(current.id)>0)reject(Failure.OPEN_VISIT)
+            for(s in dao.merchantStands(current.id)){
+                val loc=dao.standLocation(s.id)?:missing()
+                if(s.active || dao.balances(loc.id).isNotEmpty())reject(Failure.CANCEL_BLOCKED)
+            }
+        }
+        dao.updateMerchant(current.copy(active=active));current.id
+    }
+    suspend fun editStand(op:String,expected:Stand,draft:StandDraft)=perform(op,"STAND_EDIT",standFields(expected)+listOf(draft.code,draft.capacity.toString(),draft.installedDate)){
+        val current=dao.stand(expected.id)?:missing()
+        StandRules.checkSnapshot(expected,current)
+        require(draft.code==current.normalizedCode)
+        val capacity=if(draft.capacity==current.capacity)current.capacity else StandRules.capacity(draft.capacity)
+        val date=if(draft.installedDate==current.installedDate)current.installedDate else StandRules.date(draft.installedDate)
+        val loc=dao.standLocation(current.id)?:missing()
+        StandRules.checkCapacity(StandRules.total(dao.balances(loc.id).map{it.qty}),capacity)
+        dao.updateStand(current.copy(capacity=capacity,installedDate=date));current.id
+    }
+    suspend fun setStandActive(op:String,expected:Stand,active:Boolean)=perform(op,"STAND_ACTIVE",standFields(expected)+active.toString()){
+        val current=dao.stand(expected.id)?:missing()
+        StandRules.checkSnapshot(expected,current)
+        val loc=dao.standLocation(current.id)?:missing()
+        if(active)require((dao.merchant(current.merchantId)?:missing()).active)
+        else StandRules.canDeactivate(StandRules.total(dao.balances(loc.id).map{it.qty}),dao.standOpenVisits(current.id))
+        dao.updateStand(current.copy(active=active));current.id
+    }
+    suspend fun transferBatch(op:String,from:String,to:String,expectedFromRevision:Long,expectedToRevision:Long,
+        lines:List<TransferLine>,reason:String):OperationResult {
+        val ordered=lines.sortedBy{it.productId}
+        return perform(op,"TRANSFER_BATCH",listOf(from,to,expectedFromRevision.toString(),expectedToRevision.toString(),reason.trim())+
+            ordered.flatMap{listOf(it.productId,it.qty.toString())},reason.trim()){ref->
+            val valid=TransferRules.lines(from,to,ordered)
+            val why=TransferRules.reason(reason)
+            val source=dao.location(from)?:missing()
+            val destination=dao.location(to)?:missing()
+            for(loc in listOf(source,destination)){
+                if(loc.type=="STAND"){
+                    val stand=dao.stand(requireNotNull(loc.standId))?:missing()
+                    if(dao.standOpenVisits(stand.id)>0)reject(Failure.OPEN_VISIT)
+                    if(loc.id==to)require(stand.active && (dao.merchant(stand.merchantId)?:missing()).active)
+                }else require(loc.type=="CENTRAL" && loc.id==CENTRAL)
+            }
+            TransferRules.revision(expectedFromRevision,dao.revision(from))
+            TransferRules.revision(expectedToRevision,dao.revision(to))
+            for(line in valid){
+                val product=dao.product(line.productId)?:missing()
+                if(to!=CENTRAL)require(product.active)
+                StockRules.debit(dao.balance(from,line.productId)?:0,line.qty)
+            }
+            if(destination.type=="STAND"){
+                val stand=dao.stand(requireNotNull(destination.standId))?:missing()
+                TransferRules.capacity(StandRules.total(dao.balances(to).map{it.qty}),valid,stand.capacity)
+            }
+            valid.forEachIndexed{index,line->movement("$ref:$index",line.productId,from,to,line.qty,if(to==CENTRAL)"RETURN" else "TRANSFER",ref,why)}
+            ref
+        }
+    }
+    suspend fun cancelVisit(op:String,visitId:String,reason:String)=perform(op,"VISIT_CANCEL",listOf(visitId,reason.trim()),reason.trim()){
+        TransferRules.reason(reason)
+        val visit=dao.visit(visitId)?:missing()
+        if(visit.status!="OPEN" || dao.settlementByVisit(visitId)!=null)reject(Failure.CLOSED_VISIT)
+        dao.visitStatus(visitId,"CANCELLED");visitId
+    }
     private suspend fun movement(event: String, product: String, from: String?, to: String?, qty: Long,
         type: String, reference: String, reason: String="", reversalOf: String?=null) {
         StockRules.distinct(from,to); require(qty > 0)
