@@ -10,7 +10,50 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+// AGP lint uses detached configurations, which do not inherit configureEach rules.
+// Rewrite only the known vulnerable dependency edges in repository metadata.
+// The artifact verification gate continues to reject the superseded coordinates.
+abstract class Pc01SecurityMetadataRule : org.gradle.api.artifacts.ComponentMetadataRule {
+    override fun execute(context: org.gradle.api.artifacts.ComponentMetadataContext) {
+        val patchedVersions = mapOf(
+            "com.google.guava:guava:33.3.1-jre" to "33.7.2-jre",
+            "com.google.guava:guava:33.3.1-android" to "33.7.2-android",
+            "org.apache.commons:commons-compress:1.21" to "1.26.0",
+            "org.apache.commons:commons-lang3:3.14.0" to "3.18.0",
+            "org.apache.httpcomponents:httpclient:4.5.6" to "4.5.14",
+            "org.bouncycastle:bcpkix-jdk18on:1.79" to "1.85",
+            "org.bouncycastle:bcprov-jdk18on:1.79" to "1.85",
+            "org.bouncycastle:bcutil-jdk18on:1.79" to "1.85"
+        )
+        context.details.allVariants {
+            withDependencies {
+                forEach { dependency ->
+                    val key = dependency.group + ":" + dependency.name + ":" + dependency.versionConstraint.requiredVersion
+                    val patched = patchedVersions[key]
+                    if (patched != null) {
+                        dependency.version { require(patched) }
+                        dependency.because("PC-01: replace exact vulnerable dependency edge, including detached lint graph")
+                    }
+                }
+            }
+            withDependencyConstraints {
+                forEach { constraint ->
+                    val key = constraint.group + ":" + constraint.name + ":" + constraint.versionConstraint.requiredVersion
+                    val patched = patchedVersions[key]
+                    if (patched != null) {
+                        constraint.version { require(patched) }
+                        constraint.because("PC-01: replace exact vulnerable constraint")
+                    }
+                }
+            }
+        }
+    }
+}
+
 dependencyResolutionManagement {
+    components {
+        all(Pc01SecurityMetadataRule::class.java)
+    }
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories { google(); mavenCentral() }
 }
