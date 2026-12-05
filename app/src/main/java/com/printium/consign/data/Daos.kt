@@ -33,6 +33,8 @@ internal interface CoreDao {
     @Query("SELECT * FROM visits WHERE id=:id") suspend fun visit(id: String): Visit?
     @Query("SELECT COUNT(*) FROM visits WHERE standId=:stand AND (status='OPEN' OR (status='CLOSED' AND periodStart<=:end AND periodEnd>=:start))") suspend fun conflicts(stand: String, start: String, end: String): Int
     @Query("UPDATE visits SET status=:status WHERE id=:id") suspend fun visitStatus(id: String, status: String)
+    @Query("UPDATE visits SET stockRevision=:revision WHERE id=:id AND status='OPEN'") suspend fun visitRevision(id: String, revision: Long)
+    @Query("DELETE FROM count_lines WHERE visitId=:id") suspend fun clearDraftCounts(id: String)
     @Insert suspend fun insertCount(value: CountLine)
     @Query("SELECT * FROM count_lines WHERE visitId=:id ORDER BY productId") suspend fun counts(id: String): List<CountLine>
     @Update suspend fun updateCount(value: CountLine)

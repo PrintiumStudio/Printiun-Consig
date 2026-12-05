@@ -1,7 +1,5 @@
 package com.printium.consign.domain
 
-import java.math.BigInteger
-
 object Money {
     fun add(a: Long, b: Long): Long = Math.addExact(a, b)
     fun subtract(a: Long, b: Long): Long = Math.subtractExact(a, b)
@@ -16,8 +14,11 @@ object Money {
     data class Split(val commission: Long, val printium: Long)
     fun split(base: Long, bps: Int): Split {
         require(base >= 0 && bps in 0..10000)
-        val commission = BigInteger.valueOf(base).multiply(BigInteger.valueOf(bps.toLong()))
-            .add(BigInteger.valueOf(5000)).divide(BigInteger.valueOf(10000)).longValueExact()
+        // Quotient contribution is <= base; remainder contribution is bounded by 99,990,000.
+        // No BigInteger.longValueExact (Android API 31+); all supported devices use integer cents.
+        val whole = Math.multiplyExact(base / 10000, bps.toLong())
+        val fraction = (base % 10000 * bps + 5000) / 10000
+        val commission = Math.addExact(whole, fraction)
         return Split(commission, base - commission)
     }
     fun balance(due: Long, received: Long): Long {

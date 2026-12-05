@@ -137,6 +137,19 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
             }
             ref
         }
+    suspend fun refreshVisit(op: String, visitId: String, reason: String) =
+        perform(op,"VISIT_RECOUNT",listOf(visitId,reason.trim())) { _ ->
+            clean(reason)
+            val v=dao.visit(visitId) ?: missing()
+            if(v.status!="OPEN" || dao.settlementByVisit(visitId)!=null) reject(Failure.CLOSED_VISIT)
+            val loc=dao.standLocation(v.standId) ?: missing()
+            // Only draft lines can be replaced; the audit event records the recount operation.
+            dao.clearDraftCounts(visitId)
+            dao.balances(loc.id).forEach { b ->
+                dao.insertCount(CountLine(visitId,b.productId,b.qty,0,0,0,0,0,b.qty))
+            }
+            dao.visitRevision(visitId,dao.revision(loc.id)); visitId
+        }
     suspend fun closeVisit(op: String, visitId: String, inputs: List<CountInput>, taxCents: Long = 0): OperationResult {
         val ordered=inputs.sortedBy { it.productId }
         val fields=listOf(visitId,taxCents.toString()) + ordered.flatMap {

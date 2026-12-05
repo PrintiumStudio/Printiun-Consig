@@ -7,7 +7,7 @@ class MoneyTest {
     @Test fun split100() { assertEquals(Money.Split(3000,7000),Money.split(10000,3000)) }
     @Test fun roundHalfUp() { assertEquals(Money.Split(2,3),Money.split(5,3000)) }
     @Test fun zeroCommission() { assertEquals(Money.Split(0,100),Money.split(100,0)) }
-    @Test fun fullCommission() { assertEquals(Money.Split(100,0),Money.split(100,10000)) }
+    @Test fun fullCommission() { assertEquals(Money.Split(100,0),Money.split(100,10000)); assertEquals(Money.Split(Long.MAX_VALUE,0),Money.split(Long.MAX_VALUE,10000)) }
     @Test fun rejectNegativeBase() { assertThrows(IllegalArgumentException::class.java){Money.split(-1,3000)} }
     @Test fun rejectRate() { assertThrows(IllegalArgumentException::class.java){Money.split(100,10001)} }
     @Test fun grossExact() { assertEquals(10000L,Money.gross(20,500)) }
