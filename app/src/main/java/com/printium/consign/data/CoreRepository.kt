@@ -1,0 +1,214 @@
+package com.printium.consign.data
+
+import android.database.sqlite.SQLiteException
+import androidx.room.withTransaction
+import com.printium.consign.domain.*
+import java.nio.charset.StandardCharsets.UTF_8
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class CoreRepository(private val db: ConsignDatabase, private val clock: () -> Long = System::currentTimeMillis) {
+    private val dao = db.coreDao()
+    companion object { const val CENTRAL = "00000000-0000-0000-0000-000000000001" }
+    data class Summary(val settlements: Int, val dueCents: Long)
+    data class CountInput(val productId: String, val counted: Long, val sold: Long, val lost: Long,
+        val damaged: Long, val returned: Long, val unresolved: Long, val discountCents: Long = 0)
+    fun summaries(): Flow<Summary> = dao.observeSettlements().map { rows ->
+        Summary(rows.size, rows.fold(0L) { total, s -> Money.add(total, s.printiumDueCents) })
+    }
+    suspend fun initialize() = db.withTransaction {
+        if (dao.settings() == null) dao.insertSettings(Settings())
+        if (dao.location(CENTRAL) == null) dao.insertLocation(Location(CENTRAL, "CENTRAL", null))
+        check(dao.centralCount() == 1)
+    }
+    private fun id(key: String) = UUID.nameUUIDFromBytes(key.toByteArray(UTF_8)).toString()
+    private fun clean(value: String): String = value.trim().also { require(it.isNotEmpty() && it.length <= 200) }
+    private fun normalized(value: String) = clean(value).uppercase(Locale.ROOT)
+    private fun digest(fields: List<String>): String = MessageDigest.getInstance("SHA-256")
+        .digest(fields.joinToString("") { "${it.length}:$it" }.toByteArray(UTF_8))
+        .joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }
+    private fun missing(): Nothing = throw RuleViolation(Failure.NOT_FOUND)
+    private fun reject(failure: Failure): Nothing = throw RuleViolation(failure)
+    private suspend fun perform(op: String, action: String, payload: List<String>, body: suspend (String) -> String): OperationResult {
+        return try {
+            require(op.isNotBlank() && op.length <= 160)
+            val hash = digest(listOf(action) + payload)
+            db.withTransaction {
+                val prior = dao.audit(op)
+                if (prior != null) {
+                    if (prior.requestDigest != hash) reject(Failure.DUPLICATE_CONFLICT)
+                    return@withTransaction OperationResult.Success(prior.resultRef, true)
+                }
+                val ref = body(id(op))
+                dao.insertAudit(AuditEvent(id("audit:$op"), op, ref, action, clock(), "", hash, ref))
+                OperationResult.Success(ref)
+            }
+        } catch (e: RuleViolation) { OperationResult.Rejected(e.failure) }
+          catch (_: DateTimeParseException) { OperationResult.Rejected(Failure.INVALID_INPUT) }
+          catch (_: ArithmeticException) { OperationResult.Rejected(Failure.INVALID_INPUT) }
+          catch (_: IllegalArgumentException) { OperationResult.Rejected(Failure.INVALID_INPUT) }
+          catch (_: SQLiteException) { OperationResult.Rejected(Failure.STORAGE_FAILURE) }
+    }
+    suspend fun createProduct(op: String, sku: String, name: String, price: Long, cost: Long?,
+        category: String = "", variant: String = "") = perform(op, "PRODUCT_CREATE",
+        listOf(sku.trim().uppercase(Locale.ROOT),name.trim(),price.toString(),cost.toString(),category.trim(),variant.trim())) { ref ->
+        val key = normalized(sku)
+        require(price >= 0 && (cost == null || cost >= 0))
+        if (dao.productBySku(key) != null) reject(Failure.DUPLICATE_CONFLICT)
+        dao.insertProduct(Product(ref,key,clean(name),category.trim(),variant.trim(),null,price,cost))
+        ref
+    }
+    suspend fun updateProduct(op: String, productId: String, name: String, price: Long, cost: Long?, active: Boolean) =
+        perform(op,"PRODUCT_UPDATE",listOf(productId,name.trim(),price.toString(),cost.toString(),active.toString())) { _ ->
+            val p = dao.product(productId) ?: missing()
+            require(price >= 0 && (cost == null || cost >= 0))
+            dao.updateProduct(p.copy(name=clean(name),priceCents=price,costCents=cost,active=active)); productId
+        }
+    suspend fun createMerchant(op: String, name: String, bps: Int = 3000, day: Int = 1,
+        contact: String = "", address: String = "") =
+        perform(op,"MERCHANT_CREATE",listOf(name.trim(),bps.toString(),day.toString(),contact.trim(),address.trim())) { ref ->
+            require(bps in 0..10000 && day in 1..7)
+            dao.insertMerchant(Merchant(ref,clean(name),contact.trim(),address.trim(),bps,day)); ref
+        }
+    suspend fun updateCommission(op: String, merchantId: String, bps: Int) =
+        perform(op,"COMMISSION_UPDATE",listOf(merchantId,bps.toString())) { _ ->
+            require(bps in 0..10000)
+            val m=dao.merchant(merchantId) ?: missing()
+            dao.updateMerchant(m.copy(commissionBps=bps)); merchantId
+        }
+    suspend fun createStand(op: String, merchantId: String, code: String, capacity: Long, date: String) =
+        perform(op,"STAND_CREATE",listOf(merchantId,code.trim().uppercase(Locale.ROOT),capacity.toString(),date)) { ref ->
+            val m = dao.merchant(merchantId) ?: missing()
+            require(m.active && capacity > 0)
+            require(LocalDate.parse(date).toString() == date)
+            val key=normalized(code)
+            if (dao.standByCode(key)!=null) reject(Failure.DUPLICATE_CONFLICT)
+            dao.insertStand(Stand(ref,merchantId,key,capacity,date))
+            dao.insertLocation(Location(id("location:$ref"),"STAND",ref)); ref
+        }
+    private suspend fun movement(event: String, product: String, from: String?, to: String?, qty: Long,
+        type: String, reference: String, reason: String="", reversalOf: String?=null) {
+        StockRules.distinct(from,to); require(qty > 0)
+        val p=dao.product(product) ?: missing()
+        if (type=="PRODUCTION") require(p.active && from==null && to==CENTRAL)
+        if (type=="TRANSFER" || type=="RETURN") require(from!=null && to!=null)
+        if (type in setOf("SALE","LOSS","DAMAGE")) require(from!=null && to==null)
+        if (from!=null) {
+            dao.location(from) ?: missing()
+            val old=dao.balance(from,product) ?: 0
+            dao.putBalance(StockBalance(from,product,StockRules.debit(old,qty)))
+        }
+        if (to!=null) {
+            val location=dao.location(to) ?: missing()
+            if (location.type=="STAND") {
+                val stand=dao.stand(requireNotNull(location.standId)) ?: missing()
+                require(stand.active)
+                val total=dao.balances(to).fold(0L){ sum, b -> Math.addExact(sum,b.qty) }
+                StockRules.capacity(total,qty,stand.capacity)
+            } else require(location.type=="CENTRAL" && to==CENTRAL)
+            dao.putBalance(StockBalance(to,product,StockRules.credit(dao.balance(to,product)?:0,qty)))
+        }
+        dao.insertMovement(StockMovement(id("movement:$event"),event,product,from,to,qty,type,clock(),reference,reason,reversalOf))
+    }
+    suspend fun produce(op: String, productId: String, qty: Long) =
+        perform(op,"PRODUCTION",listOf(productId,qty.toString())) { ref ->
+            movement("$ref:0",productId,null,CENTRAL,qty,"PRODUCTION",ref); ref
+        }
+    suspend fun transfer(op: String, productId: String, from: String, to: String, qty: Long) =
+        perform(op,"TRANSFER",listOf(productId,from,to,qty.toString())) { ref ->
+            if (to!=CENTRAL) require((dao.product(productId) ?: missing()).active)
+            movement("$ref:0",productId,from,to,qty,"TRANSFER",ref); ref
+        }
+    suspend fun openVisit(op: String, standId: String, start: String, end: String) =
+        perform(op,"VISIT_OPEN",listOf(standId,start,end)) { ref ->
+            SettlementRules.period(start,end)
+            val stand=dao.stand(standId) ?: missing()
+            require(stand.active)
+            if (dao.conflicts(standId,start,end)>0) reject(Failure.CLOSED_VISIT)
+            val loc=dao.standLocation(standId) ?: missing()
+            dao.insertVisit(Visit(ref,standId,start,end,"OPEN",clock(),dao.revision(loc.id)))
+            dao.balances(loc.id).forEach { b ->
+                dao.insertCount(CountLine(ref,b.productId,b.qty,0,0,0,0,0,b.qty))
+            }
+            ref
+        }
+    suspend fun closeVisit(op: String, visitId: String, inputs: List<CountInput>, taxCents: Long = 0): OperationResult {
+        val ordered=inputs.sortedBy { it.productId }
+        val fields=listOf(visitId,taxCents.toString()) + ordered.flatMap {
+            listOf(it.productId,it.counted,it.sold,it.lost,it.damaged,it.returned,it.unresolved,it.discountCents).map { v -> v.toString() }
+        }
+        return perform(op,"VISIT_CLOSE",fields) { ref ->
+            val visit=dao.visit(visitId) ?: missing()
+            if (visit.status!="OPEN" || dao.settlementByVisit(visitId)!=null) reject(Failure.CLOSED_VISIT)
+            val stand=dao.stand(visit.standId) ?: missing()
+            val merchant=dao.merchant(stand.merchantId) ?: missing()
+            val location=dao.standLocation(stand.id) ?: missing()
+            if (dao.revision(location.id)!=visit.stockRevision) reject(Failure.UNRESOLVED_COUNT)
+            val saved=dao.counts(visitId)
+            if (ordered.map{it.productId}!=saved.map{it.productId}) reject(Failure.UNRESOLVED_COUNT)
+            val lines=mutableListOf<SaleLine>()
+            for ((initial, input) in saved.zip(ordered)) {
+                if ((dao.balance(location.id,input.productId)?:0)!=initial.expectedQty) reject(Failure.UNRESOLVED_COUNT)
+                StockRules.reconcile(StockRules.Count(initial.expectedQty,input.counted,input.sold,input.lost,input.damaged,input.returned,input.unresolved))
+                require(input.discountCents>=0)
+                val product=dao.product(input.productId) ?: missing()
+                if (input.sold>0) lines.add(SaleLine(id("sale:$ref:${product.id}"),ref,product.id,
+                    product.skuNormalized,product.name,input.sold,product.priceCents,product.costCents,
+                    input.discountCents,Money.net(Money.gross(input.sold,product.priceCents),input.discountCents)))
+                else require(input.discountCents==0L)
+            }
+            val totals=SettlementRules.totals(lines.map{ SettlementRules.Line(it.qty,it.priceCents,it.discountCents,it.costCents) },merchant.commissionBps,taxCents)
+            dao.insertSettlement(Settlement(ref,visitId,visit.periodStart,visit.periodEnd,merchant.commissionBps,totals.gross,totals.discounts,totals.tax,totals.commission,totals.due,"CLOSED",clock()))
+            lines.forEach{dao.insertSale(it)}
+            for ((initial,input) in saved.zip(ordered)) {
+                val key="$ref:${input.productId}"
+                if(input.sold>0) movement("$key:sale",input.productId,location.id,null,input.sold,"SALE",ref)
+                if(input.lost>0) movement("$key:lost",input.productId,location.id,null,input.lost,"LOSS",ref)
+                if(input.damaged>0) movement("$key:damaged",input.productId,location.id,null,input.damaged,"DAMAGE",ref)
+                if(input.returned>0) movement("$key:return",input.productId,location.id,CENTRAL,input.returned,"RETURN",ref)
+                dao.updateCount(initial.copy(countedQty=input.counted,soldQty=input.sold,lostQty=input.lost,damagedQty=input.damaged,returnedQty=input.returned,unresolvedQty=0))
+            }
+            dao.visitStatus(visitId,"CLOSED"); ref
+        }
+    }
+    suspend fun recordPayment(op: String, settlementId: String, amount: Long, method: String, reference: String="") =
+        perform(op,"PAYMENT",listOf(settlementId,amount.toString(),method.trim().uppercase(Locale.ROOT),reference.trim())) { ref ->
+            SettlementRules.payment(amount)
+            val settlement=dao.settlement(settlementId) ?: missing()
+            if (settlement.status!="CLOSED") reject(Failure.CLOSED_VISIT)
+            Money.add(netReceived(settlementId),amount)
+            dao.insertPayment(Payment(ref,settlementId,amount,normalized(method),clock(),reference.trim())); ref
+        }
+    suspend fun reversePayment(op: String, paymentId: String, reason: String) =
+        perform(op,"PAYMENT_REVERSE",listOf(paymentId,reason.trim())) { ref ->
+            val p=dao.payment(paymentId) ?: missing()
+            require(reason.isNotBlank() && p.reversalOf==null)
+            if(dao.reversal(paymentId)!=null) reject(Failure.DUPLICATE_CONFLICT)
+            require((dao.settlement(p.settlementId) ?: missing()).status=="CLOSED")
+            dao.insertPayment(Payment(ref,p.settlementId,p.amountCents,p.method,clock(),clean(reason),p.id)); ref
+        }
+    private suspend fun netReceived(settlement: String): Long {
+        val rows=dao.payments(settlement)
+        val reversed=rows.mapNotNull{it.reversalOf}.toSet()
+        return rows.filter{it.reversalOf==null && it.id !in reversed}.fold(0L){ sum,p -> Money.add(sum,p.amountCents) }
+    }
+    suspend fun paymentBalance(settlementId: String): Long = db.withTransaction {
+        val s=dao.settlement(settlementId) ?: missing()
+        Money.balance(if(s.status=="REVERSED") 0 else s.printiumDueCents,netReceived(settlementId))
+    }
+    suspend fun cancelSettlement(op: String, settlementId: String, returned: Boolean, reason: String) =
+        perform(op,"SETTLEMENT_CANCEL",listOf(settlementId,returned.toString(),reason.trim())) { ref ->
+            val s=dao.settlement(settlementId) ?: missing()
+            if (s.status!="CLOSED") reject(Failure.CLOSED_VISIT)
+            SettlementRules.cancellable(netReceived(settlementId),returned,reason)
+            for (m in dao.saleMovements(settlementId)) {
+                movement("$ref:${m.id}",m.productId,null,requireNotNull(m.fromLocationId),m.qty,"REVERSAL",ref,clean(reason),m.id)
+            }
+            dao.settlementStatus(settlementId,"REVERSED"); dao.visitStatus(s.visitId,"REVERSED"); ref
+        }
+}
