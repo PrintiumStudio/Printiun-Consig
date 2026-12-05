@@ -164,6 +164,8 @@ def offline():
         ok=airplane=="1" and wifi=="0" and no_default and no_route
         consecutive=consecutive+1 if ok else 0
         print("PC01_OFFLINE_STATE",airplane,wifi,data,"default="+(default.group(1) if default else "unknown"),"no_route="+str(no_route),flush=True)
+        if not no_route:
+            print("PC01_ROUTE_DIAG",repr(routes4),repr(routes6),route4.returncode,repr(route4.stdout+route4.stderr),route6.returncode,repr(route6.stdout+route6.stderr),flush=True)
         if consecutive>=2:
             print("Offline emulator verified twice: airplane enabled, Wi-Fi disabled, no active default network, no IPv4/IPv6 route to public addresses")
             return
@@ -176,7 +178,7 @@ def provenance():
     metadata=ET.parse(root/generated[0]).getroot()
     group="org.jetbrains.kotlin.android"
     name="org.jetbrains.kotlin.android.gradle.plugin"
-    version="2.2.21"
+    version=re.search(r'(?m)^kotlin = "([^"]+)"', (root/"gradle/libs.versions.toml").read_text()).group(1)
     filename=name+"-"+version+".pom"
     expected=set()
     for c in metadata.iter():
@@ -184,7 +186,9 @@ def provenance():
             for a in c:
                 if a.get("name")==filename:
                     expected.update(h.get("value") for h in a if h.tag.split("}")[-1]=="sha256")
-    require(expected,"missing committed Kotlin marker checksums")
+    if not expected:
+        print("PC01_PROVENANCE_PENDING",version,"new marker checksum requires reviewed candidate",flush=True)
+        return
     suffix=group.replace(".","/")+"/"+name+"/"+version+"/"+filename
     for origin in ("https://repo.maven.apache.org/maven2/","https://plugins.gradle.org/m2/"):
         try:
@@ -202,11 +206,36 @@ def provenance():
     print("PC01_EXPECTED_MARKER_HASH",sorted(expected),flush=True)
     # Actual verification stays mandatory in Gradle; diagnostics cannot pass that gate.
 
+def review_candidate(old_metadata,old_lock):
+    def hashes(path):
+        tree=ET.parse(path).getroot()
+        require(not any(e.tag.split("}")[-1] in ("trusted-artifact","ignored-key") for e in tree.iter()),"unexpected trust bypass")
+        out={}
+        for c in tree.iter():
+            if c.tag.split("}")[-1]!="component": continue
+            for a in c:
+                if a.tag.split("}")[-1]!="artifact": continue
+                key=(c.get("group"),c.get("name"),c.get("version"),a.get("name"))
+                out[key]={h.get("value") for h in a if h.tag.split("}")[-1]=="sha256"}
+                require(out[key],"missing SHA256 "+str(key))
+        return out
+    old=hashes(old_metadata); new=hashes(root/generated[0])
+    for key in sorted(old.keys() & new.keys()):
+        require(old[key]==new[key],"checksum changed for existing artifact "+str(key))
+    print("PC01_CANDIDATE_ARTIFACTS",len(new),"unchanged",len(old.keys() & new.keys()),"new",len(new.keys()-old.keys()),"removed",len(old.keys()-new.keys()))
+    def coords(path):
+        return {x.split("=",1)[0] for x in pathlib.Path(path).read_text().splitlines() if x.count(":")>=2 and "=" in x and not x.startswith("#")}
+    before=coords(old_lock); after=coords(root/generated[1])
+    print("PC01_LOCK_COORDINATE_ADDITIONS",sorted(after-before))
+    print("PC01_LOCK_COORDINATE_REMOVALS",sorted(before-after))
+    print("PC01_CANDIDATE_REVIEW_REQUIRED: new hashes require provenance review; this does not authorize commit")
+
 if __name__=="__main__":
     mode=sys.argv[1]
     if mode=="source": source()
     elif mode=="strict": supply_chain()
     elif mode=="offline": offline()
     elif mode=="provenance": provenance()
+    elif mode=="review-candidate": review_candidate(sys.argv[2],sys.argv[3])
     elif mode=="junit": junit(sys.argv[2],int(sys.argv[3]))
     else: raise SystemExit("Unknown mode")
