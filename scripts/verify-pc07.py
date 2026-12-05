@@ -149,13 +149,18 @@ def instrument_shared(directory):
     upgrade_runner="com.printium.consign.test/androidx.test.runner.AndroidJUnitRunner"
     case=("com.printium.consign.data.FinalUpgradeTest","PC07I38Replay")
     def upgrade(mode):
-        adb("logcat","-c")
+        # Read-only log collection: API 26 can deny clearing the main buffer.
+        # A fresh guarded CI emulator must not already contain a marker for this mode.
+        pattern=r"mode="+re.escape(mode)+r" digest=([a-f0-9]{64})"
+        def markers():
+            log=adb("logcat","-b","main","-d","-s","PC07_UPGRADE:I","*:S")
+            return re.findall(pattern,log)
+        require(not markers(),"stale upgrade digest before "+mode)
         raw=adb("shell","am","instrument","-w","-r","-e","class",case[0]+"#"+case[1],"-e","pc07Upgrade",mode,upgrade_runner,timeout=240)
         print(raw,flush=True)
         parse_instrumentation(raw,{case})
-        log=adb("logcat","-d","-s","PC07_UPGRADE:I","*:S")
-        found=re.findall(r"mode="+mode+r" digest=([a-f0-9]{64})",log)
-        require(len(found)==1,"upgrade digest missing or ambiguous")
+        found=markers()
+        require(len(found)==1,"fresh upgrade digest missing or ambiguous")
         return found[0]
     before=upgrade("seed")
     require(re.search(r"(?m)^Success\s*$",adb("install","-r","-t",str(directory/"app.apk"))),"update failed")
