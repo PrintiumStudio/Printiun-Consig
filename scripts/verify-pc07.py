@@ -169,8 +169,10 @@ def instrument_shared(directory):
     print("PC07_UPGRADE_VERIFIED",before,flush=True)
     # Clear synthetic fixture only after proving update on explicitly guarded disposable CI emulator.
     require("Success" in adb("shell","pm","clear","com.printium.consign"),"CI fixture cleanup failed")
+    # Both packages are already installed after the verified upgrade. API 26
+    # requires explicit replacement; retain signing compatibility and fail on errors.
     for filename in ("app.apk","test.apk"):
-        out=adb("install","-t",str(directory/filename))
+        out=adb("install","-r","-t",str(directory/filename))
         require(re.search(r"(?m)^Success\s*$",out),"APK install failed on disposable emulator")
     runner="com.printium.consign.test/androidx.test.runner.AndroidJUnitRunner"
     require("instrumentation:"+runner+" (target=com.printium.consign)" in adb("shell","pm","list","instrumentation"),"unexpected instrument runner")
