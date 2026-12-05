@@ -1,0 +1,149 @@
+name: PC-01 Quality Gate
+on:
+  push:
+    branches: [feature/pc-01-android-core]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '.github/workflows/pc-01-quality-gate.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pc01-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/verify-pc01.py strict
+  build-lint-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source and configure JDK
+        run: |
+          python3 scripts/verify-pc01.py source
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Compile, lint and unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ ! -s app/gradle.lockfile || ! -s gradle/verification-metadata.xml ]]; then
+            echo "Bootstrap only: generated lock and verification metadata require review and commit; strict gate remains failed."
+            args+=(--write-locks --write-verification-metadata sha256)
+          fi
+          ./gradlew --no-daemon "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest
+          python3 scripts/verify-pc01.py junit app/build/test-results/testDebugUnitTest 36
+          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/SHA256SUMS
+      - name: Candidate generated files (review required)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib, base64, hashlib
+          for name in ['app/gradle.lockfile','gradle/verification-metadata.xml','app/schemas/com.printium.consign.data.ConsignDatabase/1.json']:
+              p=pathlib.Path(name)
+              if not p.is_file(): continue
+              raw=p.read_bytes()
+              print('PC01_GENERATED_BEGIN '+name+' '+hashlib.sha256(raw).hexdigest())
+              b64=base64.b64encode(raw).decode()
+              for i in range(0,len(b64),3000): print('PC01_GENERATED_CHUNK '+b64[i:i+3000])
+              print('PC01_GENERATED_END '+name)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pc01-build-evidence
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            app/gradle.lockfile
+            gradle/verification-metadata.xml
+            app/schemas/
+            app/build/test-results/
+            app/build/reports/
+            app/build/outputs/apk/debug/
+  instrumented:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 36]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source and prepare Android SDK
+        run: |
+          python3 scripts/verify-pc01.py source
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare test APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ ! -s app/gradle.lockfile || ! -s gradle/verification-metadata.xml ]]; then
+            args+=(--write-locks --write-verification-metadata sha256)
+          fi
+          ./gradlew --no-daemon "${args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run on emulator without network
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb shell svc wifi disable
+            adb shell svc data disable
+            adb shell settings put global airplane_mode_on 1
+            adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
+            test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+            test "$(adb shell settings get global wifi_on | tr -d '\r')" = 0
+            ./gradlew --no-daemon --offline :app:connectedDebugAndroidTest
+            python3 scripts/verify-pc01.py junit app/build/outputs/androidTest-results/connected 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pc01-instrumented-api-${{ matrix.api }}
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+  aggregate:
+    runs-on: ubuntu-24.04
+    if: always()
+    needs: [validate, build-lint-unit, instrumented]
+    steps:
+      - name: Fail if any required job is not successful
+        env:
+          VALIDATE: ${{ needs.validate.result }}
+          BUILD: ${{ needs.build-lint-unit.result }}
+          TESTS: ${{ needs.instrumented.result }}
+        run: |
+          test "$VALIDATE" = success
+          test "$BUILD" = success
+          test "$TESTS" = success
+          echo "Automated PC-01 gates passed; physical device and owner approval remain separate."

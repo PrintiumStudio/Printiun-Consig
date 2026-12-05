@@ -1,0 +1,87 @@
+"""PC-01 fail-closed source, supply-chain and JUnit checks."""
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import urllib.request
+import xml.etree.ElementTree as ET
+
+root = pathlib.Path(__file__).resolve().parents[1]
+scope = root / "docs/PC-01-CORE-ARCHITECTURE-SCOPE.md"
+base = "ce4da2856b0a49d82cd1e23b4e39808b1a31f8f8d6654ffb366a76834c52f3d9"
+generated = ["gradle/verification-metadata.xml", "app/gradle.lockfile",
+             "app/schemas/com.printium.consign.data.ConsignDatabase/1.json"]
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+def source():
+    paths = set(re.findall(r"^- `([^`]+)`$", scope.read_text(), re.M))
+    require(len(paths) == 42, "scope path count differs")
+    diff = set(subprocess.check_output(["git","diff","--name-only",base,"HEAD"],cwd=root,text=True).splitlines())
+    require(diff <= paths, "unexpected paths: " + str(diff-paths))
+    require(hashlib.sha256((root/"gradle/wrapper/gradle-wrapper.jar").read_bytes()).hexdigest() ==
+            "81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f", "wrapper checksum differs")
+    manifest = ET.parse(root/"app/src/main/AndroidManifest.xml").getroot()
+    ns = "{http://schemas.android.com/apk/res/android}"
+    require(not manifest.findall("uses-permission"), "unexpected runtime permission")
+    require(manifest.find("application").get(ns+"allowBackup") == "false", "automatic backup enabled")
+    for path in diff:
+        require(not path.endswith((".jks",".keystore",".db",".apk",".aab")), "private binary tracked")
+        if path.endswith(".jar"):
+            continue
+        content = (root/path).read_text(errors="replace")
+        require(not re.search(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[A-Z0-9]{16}",content), "possible secret in " + path)
+    missing = [p for p in paths if not (root/p).is_file()]
+    require(set(missing) <= set(generated), "unexpected missing source: " + str(missing))
+    print("source scope and wrapper checked; generated files missing:", missing)
+    return missing
+
+def supply_chain():
+    require(not source(), "generated lock/schema/verification metadata not committed")
+    schema=json.loads((root/generated[2]).read_text())["database"]
+    require(schema["version"]==1 and len(schema["entities"])==14, "schema mismatch")
+    metadata=ET.parse(root/generated[0]).getroot()
+    components=[e for e in metadata.iter() if e.tag.split("}")[-1]=="component"]
+    require(components, "verification metadata empty")
+    require(any(e.tag.split("}")[-1]=="sha256" for e in metadata.iter()), "no SHA-256 verification entries")
+    lock=(root/generated[1]).read_text()
+    require(any(x.count(":")>=2 and "=" in x for x in lock.splitlines() if not x.startswith("#")), "lockfile empty")
+    queries=[]
+    for c in components:
+        if all(c.get(x) for x in ("group","name","version")):
+            queries.append({"package":{"ecosystem":"Maven","name":c.get("group")+":"+c.get("name")},"version":c.get("version")})
+    require(queries,"no Maven components to check")
+    # Only public Maven coordinates, never local/customer data.
+    findings=set()
+    for i in range(0,len(queries),50):
+        body=json.dumps({"queries":queries[i:i+50]}).encode()
+        req=urllib.request.Request("https://api.osv.dev/v1/querybatch",data=body,headers={"Content-Type":"application/json"})
+        with urllib.request.urlopen(req,timeout=40) as response:
+            result=json.load(response)
+        require(len(result.get("results",[]))==len(queries[i:i+50]),"incomplete vulnerability response")
+        for item in result["results"]:
+            findings.update(v["id"] for v in item.get("vulns",[]))
+    require(not findings,"OSV reported known advisories: "+str(sorted(findings)))
+    print("OSV Maven check: no advisories returned; ecosystem coverage is not exhaustive")
+
+def junit(directory,minimum):
+    reports=list((root/directory).rglob("*.xml"))
+    cases=[]
+    for p in reports:
+        tree=ET.parse(p)
+        cases.extend(tree.iter("testcase"))
+    names={(e.get("classname"),e.get("name")) for e in cases}
+    require(len(names)>=minimum, f"Only {len(names)} distinct cases, expected {minimum}")
+    require(not any(e.find("failure") is not None or e.find("error") is not None or e.find("skipped") is not None for e in cases), "Failed or skipped test")
+    print(f"JUnit evidence: {len(names)} distinct passing cases")
+
+if __name__=="__main__":
+    mode=sys.argv[1]
+    if mode=="source": source()
+    elif mode=="strict": supply_chain()
+    elif mode=="junit": junit(sys.argv[2],int(sys.argv[3]))
+    else: raise SystemExit("Unknown mode")
