@@ -26,6 +26,8 @@ def source():
     require(len(paths)==65,"approved scope count differs")
     # PC-07.1: owner-approved exact lock membership correction; no version or checksum changes.
     paths.add("app/gradle.lockfile")
+    # PC-07.3: owner-approved manifest merger removal of the extra exported receiver.
+    paths.add("app/src/main/AndroidManifest.xml")
     require(git("merge-base",base,"HEAD").decode().strip()==base,"wrong base")
     diff=set(git("diff","--name-only",base,"HEAD").decode().splitlines())
     require(diff<=paths,"unexpected scope: "+str(diff-paths))
@@ -42,7 +44,16 @@ def source():
     old=b"org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=releaseRuntimeClasspath,releaseUnitTestRuntimeClasspath\n"
     require(locked.count(old)==1,"unexpected baseline lock membership")
     require((root/"app/gradle.lockfile").read_bytes()==locked.replace(old,b""),"unauthorized lock change")
-    for p in ["gradle/verification-metadata.xml","app/src/main/AndroidManifest.xml",schema,v2,v2.replace("/2.json","/1.json")]:
+    manifest_path="app/src/main/AndroidManifest.xml"
+    original_manifest=git("show",base+":"+manifest_path)
+    ns=b'xmlns:android="http://schemas.android.com/apk/res/android">'
+    ns_new=b'xmlns:android="http://schemas.android.com/apk/res/android"\n    xmlns:tools="http://schemas.android.com/tools">'
+    launcher=b'        <activity android:name=".MainActivity" android:exported="true">\n'
+    removal=b'        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove"/>\n'
+    require(original_manifest.count(ns)==1 and original_manifest.count(launcher)==1,"unexpected baseline manifest")
+    expected_manifest=original_manifest.replace(ns,ns_new).replace(launcher,removal+launcher)
+    require((root/manifest_path).read_bytes()==expected_manifest,"unauthorized manifest change")
+    for p in ["gradle/verification-metadata.xml",schema,v2,v2.replace("/2.json","/1.json")]:
         require((root/p).read_bytes()==git("show",base+":"+p),"protected bytes changed: "+p)
     pc02.security_metadata()
     pc02.generated_schema()
