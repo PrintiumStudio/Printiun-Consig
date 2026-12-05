@@ -77,23 +77,34 @@ class Migration12Test {
         val db=context.openOrCreateDatabase(name,Context.MODE_PRIVATE,null)
         db.use{ it.setForeignKeyConstraintsEnabled(true);it.beginTransaction();try{ddl.forEach(it::execSQL);rows.forEach(it::execSQL);it.version=1;it.setTransactionSuccessful()}finally{it.endTransaction()} }
     }
+    private fun openV2Fixture(){
+        val factory=androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+        val helper=factory.create(androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context).name(name).callback(object:androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(2){
+            override fun onCreate(db:androidx.sqlite.db.SupportSQLiteDatabase){error("Expected v1 fixture")}
+            override fun onUpgrade(db:androidx.sqlite.db.SupportSQLiteDatabase,oldVersion:Int,newVersion:Int){
+                assertEquals(1,oldVersion);assertEquals(2,newVersion);CatalogMigration.V1_V2.migrate(db)
+                db.execSQL("UPDATE room_master_table SET identity_hash='1fc97be3b97b79800432211280953d35' WHERE id=42")
+            }
+        }).build())
+        try{val d=helper.writableDatabase;assertEquals(2,d.version);d.query("PRAGMA table_info(products)").use{c->val names=mutableSetOf<String>();while(c.moveToNext())names.add(c.getString(1));assertTrue(names.containsAll(listOf("reorderPointQty","catalogRevision")))};d.query("SELECT schemaVersion FROM settings").use{assertTrue(it.moveToFirst());assertEquals(2,it.getInt(0))};d.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}}finally{helper.close()}
+    }
     private suspend fun open():ConsignDatabase=withContext(Dispatchers.IO){
-        Room.databaseBuilder(context,ConsignDatabase::class.java,name).addMigrations(CatalogMigration.V1_V2).build().also{room=it;it.openHelper.writableDatabase}
+        Room.databaseBuilder(context,ConsignDatabase::class.java,name).addMigrations(CatalogMigration.V1_V2,FinanceMigration.V2_V3).build().also{room=it;it.openHelper.writableDatabase}
     }
     private suspend fun count(db:ConsignDatabase,table:String):Long=withContext(Dispatchers.IO){db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM "+table).use{it.moveToFirst();it.getLong(0)}}
     @Test fun I19V1Fixture():Unit=runBlocking{
         createV1();context.openOrCreateDatabase(name,Context.MODE_PRIVATE,null).use{d->assertEquals(1,d.version);listOf("photos","products","merchants","stands","locations","stock_movements","stock_balances","visits","count_lines","settlements","sale_lines","payments","audit_events","settings").forEach{table->d.rawQuery("SELECT COUNT(*) FROM "+table,null).use{it.moveToFirst();assertEquals(if(table=="locations")2 else 1,it.getInt(0))}}}
     }
     @Test fun I20V2Schema():Unit=runBlocking{
-        createV1();val db=open();withContext(Dispatchers.IO){
-            val sql=db.openHelper.readableDatabase;assertEquals(2,sql.version)
+        createV1();withContext(Dispatchers.IO){openV2Fixture()};val db=open();withContext(Dispatchers.IO){
+            val sql=db.openHelper.readableDatabase;assertEquals(3,sql.version)
             val names=mutableSetOf<String>();sql.query("SELECT name FROM sqlite_master WHERE type='table'").use{while(it.moveToNext())names.add(it.getString(0))}
             assertEquals(14,names.count{!it.startsWith("sqlite_")&&it!="room_master_table"&&it!="android_metadata"})
             sql.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
         }
     }
     @Test fun I21Defaults():Unit=runBlocking{
-        createV1();val dao=open().coreDao();val p=dao.product("p")!!;assertNull(p.reorderPointQty);assertEquals(0L,p.catalogRevision);assertEquals(2,dao.settings()!!.schemaVersion);assertEquals("photo",p.photoId)
+        createV1();val dao=open().coreDao();val p=dao.product("p")!!;assertNull(p.reorderPointQty);assertEquals(0L,p.catalogRevision);assertEquals(3,dao.settings()!!.schemaVersion);assertEquals("photo",p.photoId)
     }
     @Test fun I22Stock():Unit=runBlocking{
         createV1();val dao=open().coreDao();assertEquals(5L,dao.balance(CoreRepository.CENTRAL,"p")!!);assertEquals("move",dao.movements().single().id)
