@@ -21,14 +21,14 @@ class PhotoStoreTest {
         val b=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);b.eraseColor(android.graphics.Color.BLUE)
         return java.io.ByteArrayOutputStream().use{out->b.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,out);b.recycle();out.toByteArray()}
     }
-    @Test fun I13Import()=runBlocking{
+    @Test fun I13Import():Unit=runBlocking{
         val id=store.withSynthetic(jpeg(),"image/jpeg"){success(repo.createCatalogProduct("a",draft("PHOTO-A"),it))}
         val p=db.coreDao().photo(db.coreDao().product(id)!!.photoId!!)!!
         val bitmap=store.verifiedBitmap(p);assertNotNull(bitmap);bitmap?.recycle()
     }
     @Test fun I14Corrupt(){assertThrows(IllegalArgumentException::class.java){store.encode(jpeg(),"image/png")};assertThrows(IllegalArgumentException::class.java){store.encode(byteArrayOf(1,2,3),"image/jpeg")}}
     @Test fun I15Oversized(){assertThrows(IllegalArgumentException::class.java){store.encode(ByteArray(PhotoPolicy.MAX_INPUT+1),"image/jpeg")};val out=store.encode(jpeg(2000,1000),"image/jpeg");val b=android.graphics.BitmapFactory.decodeByteArray(out,0,out.size);assertEquals(1600,b.width);b.recycle()}
-    @Test fun I16ExifAndHash()=runBlocking{
+    @Test fun I16ExifAndHash():Unit=runBlocking{
         val tmp=java.io.File.createTempFile("pc02-exif",".jpg",context.cacheDir)
         try{
             tmp.writeBytes(jpeg())
@@ -40,14 +40,14 @@ class PhotoStoreTest {
             }
         }finally{tmp.delete()}
     }
-    @Test fun I17DedupAndRemove()=runBlocking{
+    @Test fun I17DedupAndRemove():Unit=runBlocking{
         val a=store.withSynthetic(jpeg(),"image/jpeg"){success(repo.createCatalogProduct("a",draft("PHOTO-A"),it))}
         val b=store.withSynthetic(jpeg(),"image/jpeg"){success(repo.createCatalogProduct("b",draft("PHOTO-B"),it))}
         val first=db.coreDao().product(a)!!.photoId!!;assertEquals(first,db.coreDao().product(b)!!.photoId)
         store.withSelected(null){success(repo.editCatalogProduct("remove",a,0,draft("PHOTO-A"),removePhoto=true))}
         assertNull(db.coreDao().product(a)!!.photoId);assertNotNull(db.coreDao().photo(first))
     }
-    @Test fun I18OrphanRecovery()=runBlocking{
+    @Test fun I18OrphanRecovery():Unit=runBlocking{
         success(repo.createCatalogProduct("a",draft("PHOTO-A")))
         val bytes=jpeg(41,23)
         var path=""

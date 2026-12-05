@@ -81,10 +81,10 @@ class Migration12Test {
         Room.databaseBuilder(context,ConsignDatabase::class.java,name).addMigrations(CatalogMigration.V1_V2).build().also{room=it;it.openHelper.writableDatabase}
     }
     private suspend fun count(db:ConsignDatabase,table:String):Long=withContext(Dispatchers.IO){db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM "+table).use{it.moveToFirst();it.getLong(0)}}
-    @Test fun I19V1Fixture()=runBlocking{
-        createV1();context.openOrCreateDatabase(name,Context.MODE_PRIVATE,null).use{d->assertEquals(1,d.version);d.rawQuery("SELECT COUNT(*) FROM products",null).use{it.moveToFirst();assertEquals(1,it.getInt(0))}}
+    @Test fun I19V1Fixture():Unit=runBlocking{
+        createV1();context.openOrCreateDatabase(name,Context.MODE_PRIVATE,null).use{d->assertEquals(1,d.version);listOf("photos","products","merchants","stands","locations","stock_movements","stock_balances","visits","count_lines","settlements","sale_lines","payments","audit_events","settings").forEach{table->d.rawQuery("SELECT COUNT(*) FROM "+table,null).use{it.moveToFirst();assertEquals(if(table=="locations")2 else 1,it.getInt(0))}}}
     }
-    @Test fun I20V2Schema()=runBlocking{
+    @Test fun I20V2Schema():Unit=runBlocking{
         createV1();val db=open();withContext(Dispatchers.IO){
             val sql=db.openHelper.readableDatabase;assertEquals(2,sql.version)
             val names=mutableSetOf<String>();sql.query("SELECT name FROM sqlite_master WHERE type='table'").use{while(it.moveToNext())names.add(it.getString(0))}
@@ -92,16 +92,16 @@ class Migration12Test {
             sql.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
         }
     }
-    @Test fun I21Defaults()=runBlocking{
+    @Test fun I21Defaults():Unit=runBlocking{
         createV1();val dao=open().coreDao();val p=dao.product("p")!!;assertNull(p.reorderPointQty);assertEquals(0L,p.catalogRevision);assertEquals(2,dao.settings()!!.schemaVersion);assertEquals("photo",p.photoId)
     }
-    @Test fun I22Stock()=runBlocking{
+    @Test fun I22Stock():Unit=runBlocking{
         createV1();val dao=open().coreDao();assertEquals(5L,dao.balance(CoreRepository.CENTRAL,"p")!!);assertEquals("move",dao.movements().single().id)
     }
-    @Test fun I23History()=runBlocking{
+    @Test fun I23History():Unit=runBlocking{
         createV1();val dao=open().coreDao();assertEquals("Old",dao.sales("set").single().nameSnapshot);assertEquals(500L,dao.settlement("set")!!.grossCents);assertEquals(100L,dao.payments("set").single().amountCents);assertEquals("p",dao.audit("op")!!.resultRef)
     }
-    @Test fun I24FailureReopen()=runBlocking{
+    @Test fun I24FailureReopen():Unit=runBlocking{
         createV1();val bad=Room.databaseBuilder(context,ConsignDatabase::class.java,name).build()
         try{withContext(Dispatchers.IO){assertThrows(IllegalStateException::class.java){bad.openHelper.writableDatabase}}}finally{bad.close()}
         val db=open();assertEquals(1L,count(db,"products"));db.close();room=null;val again=open();CoreRepository(again).initialize();assertEquals(1L,count(again,"products"));assertEquals(1,again.coreDao().centralCount())

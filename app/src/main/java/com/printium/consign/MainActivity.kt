@@ -52,7 +52,12 @@ class MainActivity : ComponentActivity() {
                             "home"->CoreScreen(core.state.collectAsStateWithLifecycle().value,core::retry)
                             "catalog","inventory"->CatalogScreen(state,model::filter,{id->selected=id;model.select(id);route="detail"},{model.clearMessage();route="new"},route=="inventory")
                             "new"->ProductEditorScreen(null,state.busy,state.message,{input,uri,remove->model.save(null,input,uri,remove){route=tab}},{back()})
-                            "editor"->state.product?.let{p->ProductEditorScreen(p,state.busy,state.message,{input,uri,remove->model.save(p,input,uri,remove){route="detail"}},{back()})}?:CircularProgressIndicator()
+                            "editor"->state.product?.let{p->
+                                // Freeze the expected revision throughout the editor lifetime, including recreation.
+                                val revision=rememberSaveable(p.id){p.catalogRevision}
+                                val baseline=remember(p.id){p.copy(catalogRevision=revision)}
+                                ProductEditorScreen(baseline,state.busy,state.message,{input,uri,remove->model.save(baseline,input,uri,remove){route="detail"}},{back()})
+                            }?:CircularProgressIndicator()
                             "detail"->ProductDetailScreen(state,model.photos,{model.clearMessage();route="editor"},{back()},model::activate,{f->selected?.let{model.select(it,f)}},{model.clearMessage();route="stock"})
                             "stock"->state.product?.let{p->InventoryScreen(p,state.balances.firstOrNull{it.locationId==CoreRepository.CENTRAL}?.qty?:0,state.busy,state.message,{model.produce(p,it)},{a,b,c->model.reconcile(p,a,b,c)},{back()})}?:CircularProgressIndicator()
                         }

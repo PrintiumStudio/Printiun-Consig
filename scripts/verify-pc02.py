@@ -71,6 +71,15 @@ def supply_chain():
     for c in components:
         if all(c.get(x) for x in ("group","name","version")):
             queries.append({"package":{"ecosystem":"Maven","name":c.get("group")+":"+c.get("name")},"version":c.get("version")})
+    # Union of exact lock coordinates and verification metadata; scan all, not only JARs.
+    known={(q["package"]["name"],q["version"]) for q in queries}
+    for line in lock.splitlines():
+        if line.startswith("#") or "=" not in line: continue
+        coord=line.split("=",1)[0].split(":")
+        if len(coord)==3 and (coord[0]+":"+coord[1],coord[2]) not in known:
+            name=coord[0]+":"+coord[1]
+            known.add((name,coord[2]))
+            queries.append({"package":{"ecosystem":"Maven","name":name},"version":coord[2]})
     require(queries,"no Maven components to check")
     # Only public Maven coordinates, never local/customer data.
     findings=set()
