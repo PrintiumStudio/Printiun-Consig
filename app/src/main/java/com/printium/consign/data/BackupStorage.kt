@@ -11,10 +11,21 @@ import java.util.UUID
 interface BackupTransport{
     fun input(uri:Uri):InputStream
     fun output(uri:Uri):OutputStream
+    // Non-SAF injected fixture transports use logical identities; production proves inode identity.
+    fun identity(uri:Uri):String?=uri.normalizeScheme().toString()
 }
 class SafBackupTransport(private val context:Context):BackupTransport{
     override fun input(uri:Uri)=requireNotNull(context.contentResolver.openInputStream(uri))
     override fun output(uri:Uri)=requireNotNull(context.contentResolver.openOutputStream(uri,"w"))
+    override fun identity(uri:Uri):String?=try{
+        require(uri.scheme=="content"&&android.provider.DocumentsContract.isDocumentUri(context,uri))
+        requireNotNull(context.contentResolver.openFileDescriptor(uri,"r")).use{fd->
+            val st=Os.fstat(fd.fileDescriptor)
+            require(OsConstants.S_ISREG(st.st_mode)&&st.st_ino>0)
+            "${st.st_dev}:${st.st_ino}"
+        }
+    }catch(_:Exception){null}
+
 }
 class BackupStorage(context:Context,private val transport:BackupTransport=SafBackupTransport(context)){
     private val app=context.applicationContext
@@ -41,6 +52,15 @@ class BackupStorage(context:Context,private val transport:BackupTransport=SafBac
         val b=ByteArray(65536);var total=0L
         while(true){val n=input.read(b);if(n<0)break;if(n==0)throw IOException("No progress");total=Math.addExact(total,n.toLong());require(total<=limit);out.write(b,0,n)}
         out.flush();return total
+    }
+    fun distinct(source:Uri,target:Uri):Boolean{
+        if(source.normalizeScheme()==target.normalizeScheme())return false
+        if(transport is SafBackupTransport&&source.authority==target.authority){
+            val a=runCatching{android.provider.DocumentsContract.getDocumentId(source)}.getOrNull()
+            val b=runCatching{android.provider.DocumentsContract.getDocumentId(target)}.getOrNull()
+            if(a==null||b==null||a==b)return false
+        }
+        return RecoveryRules.distinct(transport.identity(source),transport.identity(target))
     }
     fun download(uri:Uri,file:File){
         require(uri.scheme=="content");require(!file.exists())

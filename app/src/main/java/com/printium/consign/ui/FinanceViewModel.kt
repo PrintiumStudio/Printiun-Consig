@@ -73,7 +73,7 @@ class FinanceViewModel(private val core:CoreRepository,private val reads:Finance
         if(prior!=null){journal.clear(intent.op);mutable.update{it.copy(pending=null)};done(prior.resultRef)}
         else when(val r=action(intent.op)){
             is OperationResult.Success->{journal.clear(intent.op);mutable.update{it.copy(pending=null,message="Operação registrada.")};done(r.reference)}
-            is OperationResult.Rejected->{journal.clear(intent.op);mutable.update{it.copy(pending=null,message=if(r.failure==Failure.EXCESS_CONFIRMATION)"Confirme o valor excedente." else failureMessage(r.failure))}}
+            is OperationResult.Rejected->{if(r.failure==Failure.STORAGE_FAILURE){val found=reads.audit(intent.op);if(found!=null){journal.clear(intent.op);mutable.update{it.copy(pending=null)};done(found.resultRef)}else mutable.update{it.copy(message="Resultado incerto. Confira a intenção pendente antes de repetir.")}}else{journal.clear(intent.op);mutable.update{it.copy(pending=null,message=if(r.failure==Failure.EXCESS_CONFIRMATION)"Confirme o valor excedente." else failureMessage(r.failure))}}}
         }
     }
     fun close(p:SettlementPreview,done:()->Unit)=irreversible("CLOSE",p.draft.visit.id,listOf(p.fingerprint),{core.confirmSettlement(it,p.draft.visit.id,p.fingerprint)}){id->mutable.update{it.copy(detail=reads.detail(id),preview=null)};done()}

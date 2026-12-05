@@ -21,6 +21,7 @@ import com.printium.consign.domain.*
             Text("Revisão da restauração",style=MaterialTheme.typography.headlineSmall);Text("ID: "+r.backupId);Text("Criado: "+ReceiptRules.date(r.createdAt))
             Text("Substituição integral. Registros posteriores poderão ser perdidos. Não é mesclagem.")
             for((table,n) in r.currentCounts){Text("$table: $n → "+(r.incomingCounts[table]?:0))}
+            for((table,d) in r.differences){Text("$table: +${d.added} / −${d.removed} / alterados ${d.changed} / iguais ${d.unchanged}")}
             Text("Fotos: ${r.currentPhotos} → ${r.incomingPhotos}");Text("Impressão digital: "+r.incomingDigest.take(16))
             if(s.busy){CircularProgressIndicator();Text(s.stage)};s.message?.let{Text(it)}
             Text(if(s.safetyVerified)"Backup de segurança verificado" else "Backup de segurança obrigatório em destino separado")

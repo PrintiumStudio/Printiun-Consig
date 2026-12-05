@@ -19,6 +19,8 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
     private val snapshots=BackupSnapshotRepository(db,photos,storage)
     private val validator=RestoreValidator(context,storage)
     private val journal=RestoreRecoveryJournal(context)
+    private val metadata=BackupVerificationMetadata(context)
+    fun lastVerified()=metadata.read()
     private suspend fun journals(){require(finance.read()==null&&planning.read()==null){"Resolve pending finance/planning intent"}}
     private suspend fun <T> lease(recovery:Boolean=false,block:suspend()->T):T=photos.exclusive{gate.exclusive(recovery){block()}}
     private suspend fun capture(dir:File):BackupManifest=lease{
@@ -40,31 +42,38 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
         try{
             BackupRules.password(password);val m=capture(stage);val file=encrypt(stage,m,password)
             val verified=storage.upload(file,uri);val receipt=BackupReceipt(m.id,m.digest,file.length(),verified)
+            if(verified)metadata.record(receipt)
             SafetyBackup(uri,m.digest,BackupRules.digestFile(file),file.length(),receipt)
         }finally{password.fill('\u0000');storage.cleanup(stage)}
     }
     suspend fun export(uri:Uri,password:CharArray)=exportInternal(uri,password).receipt
     suspend fun safety(staged:StagedRestore,uri:Uri,password:CharArray):SafetyBackup{
-        require(uri!=staged.source)
-        return exportInternal(uri,password).also{require(it.receipt.verified&&it.digest==staged.review.currentDigest){"Current data changed or safety copy not verified"}}
+        require(storage.distinct(staged.source,uri))
+        require(storage.verifyCopy(storage.safe(staged.dir,"incoming"),staged.source))
+        return exportInternal(uri,password).also{require(storage.verifyCopy(storage.safe(staged.dir,"incoming"),staged.source));require(it.receipt.verified&&it.digest==staged.review.currentDigest){"Current data changed or safety copy not verified"}}
     }
     private suspend fun unpack(uri:Uri,password:CharArray,dir:File):BackupManifest{
         val cipher=storage.safe(dir,"incoming");val plain=storage.safe(dir,"payload")
         storage.download(uri,cipher);storage.space(Math.multiplyExact(cipher.length(),4))
         cipher.inputStream().use{input->FileOutputStream(plain).use{out->BackupCrypto.decrypt(input,out,password);out.fd.sync()}}
-        val m=BackupArchive.unpack(plain,dir);check(plain.delete());check(cipher.delete());validator.validate(dir,m)
+        val m=BackupArchive.unpack(plain,dir);check(plain.delete());validator.validate(dir,m)
         return m
     }
     suspend fun inspect(uri:Uri,password:CharArray):StagedRestore=withContext(Dispatchers.IO){
         val dir=storage.stage()
         try{
-            val m=unpack(uri,password,dir);val current=lease{journals();snapshots.fingerprint()}
-            StagedRestore(dir,m,RestoreReview(m.id,m.createdAt,current.digest,m.digest,current.tables.associate{it.name to it.count},m.tables.associate{it.name to it.count},current.photos.size,m.photos.size),uri)
+            val m=unpack(uri,password,dir)
+            val before=storage.stage()
+            try{
+                val current=lease{journals();snapshots.capture(before,false)}
+                val differences=BackupTableCodec.tables.mapIndexed{i,t->t.name to RestoreComparison.table(t,storage.safe(before,"table-"+i),storage.safe(dir,"table-"+i))}.toMap()+("JPEG" to RestoreComparison.photos(current.photos,m.photos))
+                StagedRestore(dir,m,RestoreReview(m.id,m.createdAt,current.digest,m.digest,current.tables.associate{it.name to it.count},m.tables.associate{it.name to it.count},current.photos.size,m.photos.size,differences),uri)
+            }finally{storage.cleanup(before)}
         }catch(e:Exception){storage.cleanup(dir);throw e}finally{password.fill('\u0000')}
     }
     suspend fun verify(uri:Uri,password:CharArray):BackupReceipt=withContext(Dispatchers.IO){
         val dir=storage.stage()
-        try{val m=unpack(uri,password,dir);BackupReceipt(m.id,m.digest,0,true)}finally{password.fill('\u0000');storage.cleanup(dir)}
+        try{val m=unpack(uri,password,dir);BackupReceipt(m.id,m.digest,storage.safe(dir,"incoming").length(),true).also{metadata.record(it)}}finally{password.fill('\u0000');storage.cleanup(dir)}
     }
     suspend fun discard(s:StagedRestore)=withContext(Dispatchers.IO){storage.cleanup(s.dir)}
     private fun verifySafety(s:SafetyBackup){
@@ -77,6 +86,7 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
     }
     suspend fun restore(s:StagedRestore,safety:SafetyBackup,confirmation:String)=withContext(Dispatchers.IO){
         require(confirmation=="RESTAURAR"&&safety.uri!=s.source&&safety.digest==s.review.currentDigest)
+        require(storage.distinct(s.source,safety.uri)&&storage.verifyCopy(storage.safe(s.dir,"incoming"),s.source))
         verifySafety(safety);validator.validate(s.dir,s.manifest)
         lease{
             journals();require(journal.read()==null)
@@ -120,7 +130,7 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
                 val marker=journal.read()
                 if(marker!=null){
                     val actual=snapshots.fingerprint().digest
-                    require(actual==marker.before||actual==marker.after){"Uncertain restore; preserve current database"}
+                    require(RecoveryRules.state(marker,actual,true)!="BLOCKED"){"Uncertain restore; preserve current database"}
                     journal.clear()
                 }
                 context.databaseList().filter{it.matches(Regex("pc06-scratch-[a-f0-9-]{36}[.]db"))}.forEach{context.deleteDatabase(it)}

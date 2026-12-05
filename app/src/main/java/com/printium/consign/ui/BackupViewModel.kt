@@ -8,7 +8,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 class BackupViewModel(private val repo:BackupRepository,private val gate:MaintenanceCoordinator):ViewModel(){
-    private val mutable=MutableStateFlow(BackupState(recoveryRequired=gate.recoveryRequired))
+    private val mutable=MutableStateFlow(BackupState(recoveryRequired=gate.recoveryRequired,lastVerified=repo.lastVerified()))
     val state=mutable.asStateFlow()
     private var staged:StagedRestore?=null
     private var safety:SafetyBackup?=null
@@ -17,7 +17,7 @@ class BackupViewModel(private val repo:BackupRepository,private val gate:Mainten
         mutable.update{it.copy(busy=true,stage=stage,message=null)}
         viewModelScope.launch{
             try{block()}catch(e:CancellationException){throw e}catch(_:Exception){mutable.update{it.copy(message="Operação não concluída. Confira a senha, o arquivo, o espaço e eventuais intenções pendentes. Não presuma que um arquivo parcial seja válido.")}}
-            finally{secret?.fill('\u0000');mutable.update{it.copy(busy=false,stage="Pronto",recoveryRequired=gate.recoveryRequired)}}
+            finally{secret?.fill('\u0000');mutable.update{it.copy(busy=false,stage="Pronto",recoveryRequired=gate.recoveryRequired,lastVerified=repo.lastVerified())}}
         }
     }
     fun export(uri:Uri,password:CharArray)=run("Capturando, criptografando e verificando",password){

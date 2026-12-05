@@ -33,6 +33,7 @@ import com.printium.consign.domain.*
         Text("Backup protegido",style=MaterialTheme.typography.headlineSmall)
         Text("AES-256-GCM | 14 tabelas e fotos. A senha é necessária também em outro aparelho. Sem recuperação de senha.")
         Text("O destino pode ser sincronizado pelo provedor escolhido. Guarde duas cópias verificadas.")
+        s.lastVerified?.let{Text("Última verificação: "+ReceiptRules.date(it.verifiedAt)+" | "+it.digest.take(16));Text("A verificação anterior não garante que a cópia ainda esteja disponível.")}
         if(s.busy){CircularProgressIndicator();Text(s.stage)}
         s.message?.let{Text(it)};s.receipt?.let{Text("ID "+it.id+" | "+if(it.verified)"Verificado" else "Cópia não verificada")}
         if(s.recoveryRequired){Text("Recuperação necessária. Feche e reabra para conferir a transação; não apague dados.")}
