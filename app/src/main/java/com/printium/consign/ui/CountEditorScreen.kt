@@ -19,7 +19,7 @@ import com.printium.consign.domain.*
     var error by remember{mutableStateOf(false)}
     val dirty=edits.isNotEmpty()||tax!=FinanceRules.usd(d.visit.draftTaxCents)
     val editable=d.visit.status=="OPEN"&&!d.stale&&!busy
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)){
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("count-list")){
         item{Text("Contagem semanal",style=MaterialTheme.typography.headlineSmall);Text(d.merchant.name+" / "+d.stand.normalizedCode)
             Text("Reconciliados: "+d.rows.count{CountDraftRules.ready(it.count)}+" / "+d.rows.size)
             if(d.stale)Text("Estoque alterado. Reinicie a contagem com confirmação.")
