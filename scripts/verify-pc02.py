@@ -52,7 +52,7 @@ def generated_schema():
     require(all(new_cols.get(k)==v for k,v in old_cols.items()),"old fields changed")
     rev=new_cols["catalogRevision"];point=new_cols["reorderPointQty"]
     require(rev["affinity"]=="INTEGER" and rev["notNull"] and str(rev.get("defaultValue"))=="0","bad revision")
-    require(point["affinity"]=="INTEGER" and not point["notNull"],"bad threshold")
+    require(point["affinity"]=="INTEGER" and point.get("notNull",False) is False and point.get("defaultValue") in (None,"NULL"),"bad threshold")
     for k in ("indices","foreignKeys","primaryKey"):
         require(old_p.get(k)==new_p.get(k),"products constraint changed "+k)
     if schema_path in git("ls-files",schema_path).decode().splitlines():
