@@ -26,6 +26,9 @@ jobs:
       - run: python3 scripts/verify-pc02.py strict
   build-lint-unit:
     runs-on: ubuntu-24.04
+    outputs:
+      app_sha256: ${{ steps.apk-evidence.outputs.app_sha256 }}
+      test_sha256: ${{ steps.apk-evidence.outputs.test_sha256 }}
     timeout-minutes: 65
     steps:
       - name: Checkout exact public SHA-256 commit
@@ -81,6 +84,32 @@ jobs:
           python3 scripts/verify-pc02.py junit app/build/test-results/testDebugUnitTest 60
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/SHA256SUMS
           python3 scripts/verify-pc02.py generated
+      - name: Stage exact verified APK pair
+        id: apk-evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pc02-apks"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pc02-apks/app.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/pc02-apks/test.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$RUNNER_TEMP/pc02-apks/app.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$RUNNER_TEMP/pc02-apks/test.apk"
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/pc02-apks/commit.txt"
+          cd "$RUNNER_TEMP/pc02-apks"
+          sha256sum app.apk test.apk > SHA256SUMS
+          echo "app_sha256=$(sha256sum app.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "test_sha256=$(sha256sum test.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pc02-verified-apks
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/pc02-apks/app.apk
+            ${{ runner.temp }}/pc02-apks/test.apk
+            ${{ runner.temp }}/pc02-apks/commit.txt
+            ${{ runner.temp }}/pc02-apks/SHA256SUMS
       - name: Generate controlled tooling lock and checksum candidate
         if: failure()
         shell: bash
@@ -135,6 +164,7 @@ jobs:
             build/reports/dependency-verification/
             app/build/outputs/apk/debug/
   instrumented:
+    needs: [validate, build-lint-unit]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -186,18 +216,25 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Prepare test APKs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pc02-verified-apks
+          path: ${{ runner.temp }}/pc02-apks
+      - name: Verify shared APK evidence from the same commit and run
         shell: bash
+        env:
+          EXPECTED_APP: ${{ needs.build-lint-unit.outputs.app_sha256 }}
+          EXPECTED_TEST: ${{ needs.build-lint-unit.outputs.test_sha256 }}
         run: |
           set -euo pipefail
-          if ! ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies; then
-            python3 scripts/verify-pc01.py provenance
-            sleep 15
-            ./gradlew --no-daemon --refresh-dependencies --dependency-verification strict --info :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies
-          fi
-          python3 scripts/verify-pc02.py generated
-      - name: Stop idle Gradle processes before emulator
-        run: ./gradlew --stop
+          cd "$RUNNER_TEMP/pc02-apks"
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          [[ "$EXPECTED_APP" =~ ^[0-9a-f]{64}$ && "$EXPECTED_TEST" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  app.apk\n%s  test.apk\n' "$EXPECTED_APP" "$EXPECTED_TEST" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify test.apk
+          echo "PC02_SHARED_APKS_VERIFIED $GITHUB_SHA"
       - name: Run on emulator without network
         uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
         with:
@@ -208,9 +245,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2 -memory ${{ matrix.api == 26 && 2048 || 2048 }}
           script: |
             python3 scripts/verify-pc01.py offline
-            ./gradlew --no-daemon --offline :app:connectedDebugAndroidTest
+            result=0
+            python3 scripts/verify-pc02.py instrument-shared "$RUNNER_TEMP/pc02-apks" || result=$?
+            python3 scripts/verify-pc01.py offline || exit 1
+            test "$result" -eq 0
             python3 scripts/verify-pc02.py junit app/build/outputs/androidTest-results/connected 66
-            python3 scripts/verify-pc01.py offline
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
