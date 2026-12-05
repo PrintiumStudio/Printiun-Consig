@@ -39,10 +39,9 @@ def source():
         if not p.endswith(".py"):
             require(not re.search(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[A-Z0-9]{16}",(root/p).read_text(errors="replace")),"possible secret in "+p)
     locked=git("show",base+":app/gradle.lockfile")
-    old=b"org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=releaseRuntimeClasspath,releaseUnitTestRuntimeClasspath"
-    new=b"org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=releaseUnitTestRuntimeClasspath"
+    old=b"org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=releaseRuntimeClasspath,releaseUnitTestRuntimeClasspath\n"
     require(locked.count(old)==1,"unexpected baseline lock membership")
-    require((root/"app/gradle.lockfile").read_bytes()==locked.replace(old,new),"unauthorized lock change")
+    require((root/"app/gradle.lockfile").read_bytes()==locked.replace(old,b""),"unauthorized lock change")
     for p in ["gradle/verification-metadata.xml","app/src/main/AndroidManifest.xml",schema,v2,v2.replace("/2.json","/1.json")]:
         require((root/p).read_bytes()==git("show",base+":"+p),"protected bytes changed: "+p)
     pc02.security_metadata()
