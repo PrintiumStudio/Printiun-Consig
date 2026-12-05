@@ -46,6 +46,42 @@ internal interface CoreDao {
         FROM stock_movements m JOIN products p ON m.productId=p.id WHERE m.referenceId=:ref AND EXISTS(SELECT 1 FROM audit_events a WHERE a.resultRef=:ref AND a.action IN ('PLAN_REPLENISH','PLAN_ROTATION','PLAN_PRODUCTION'))
         ORDER BY m.eventId,m.id LIMIT 101""")
     suspend fun planningMovements(ref:String):List<com.printium.consign.domain.PlanMovement>
+    @Query("""SELECT a.id,s.merchantId,s.id AS standId,a.periodStart,a.periodEnd,a.status,v.status AS visitStatus,a.commissionBps,a.grossCents,a.adjustmentCents,a.taxCents,a.commissionCents,a.printiumDueCents,a.merchantNameSnapshot,a.standCodeSnapshot
+        FROM settlements a JOIN visits v ON v.id=a.visitId JOIN stands s ON s.id=v.standId
+        WHERE a.periodEnd BETWEEN :start AND :end AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand)
+        ORDER BY a.periodEnd,a.id LIMIT 10001""")
+    suspend fun reportSettlements(start:String,end:String,merchant:String,stand:String):List<com.printium.consign.domain.ReportSettlement>
+    @Query("""SELECT l.settlementId,l.productId,l.skuSnapshot,l.nameSnapshot,l.qty,l.priceCents,l.costCents,l.discountCents,l.netCents,p.category
+        FROM sale_lines l JOIN settlements a ON l.settlementId=a.id JOIN visits v ON a.visitId=v.id JOIN stands s ON v.standId=s.id JOIN products p ON p.id=l.productId
+        WHERE a.periodEnd BETWEEN :start AND :end AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand)
+        ORDER BY a.periodEnd,l.settlementId,l.productId LIMIT 10001""")
+    suspend fun reportSales(start:String,end:String,merchant:String,stand:String):List<com.printium.consign.domain.ReportSale>
+    @Query("""SELECT p.id,p.settlementId,p.amountCents,p.method,p.paidAt,p.reversalOf FROM payments p JOIN settlements a ON p.settlementId=a.id JOIN visits v ON a.visitId=v.id JOIN stands s ON v.standId=s.id
+        WHERE a.periodEnd BETWEEN :start AND :end AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand)
+        ORDER BY p.paidAt,p.id LIMIT 10001""")
+    suspend fun reportCohortPayments(start:String,end:String,merchant:String,stand:String):List<com.printium.consign.domain.ReportPayment>
+    @Query("""SELECT p.id,p.settlementId,p.amountCents,p.method,p.paidAt,p.reversalOf FROM payments p JOIN settlements a ON p.settlementId=a.id JOIN visits v ON a.visitId=v.id JOIN stands s ON v.standId=s.id
+        WHERE p.paidAt>=:start AND p.paidAt<:end AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand) ORDER BY p.paidAt,p.id LIMIT 10001""")
+    suspend fun reportCash(start:Long,end:Long,merchant:String,stand:String):List<com.printium.consign.domain.ReportPayment>
+    @Query("""SELECT l.id AS locationId,'Central' AS label,p.id AS productId,p.skuNormalized AS sku,p.name,p.category,p.active,COALESCE(b.qty,0) qty,1 AS central,p.reorderPointQty AS threshold
+        FROM products p JOIN locations l ON l.type='CENTRAL' LEFT JOIN stock_balances b ON b.productId=p.id AND b.locationId=l.id WHERE (:category='' OR p.category=:category)
+        UNION ALL SELECT l.id,s.normalizedCode,p.id,p.skuNormalized,p.name,p.category,p.active,b.qty,0,NULL
+        FROM stock_balances b JOIN products p ON p.id=b.productId JOIN locations l ON l.id=b.locationId JOIN stands s ON s.id=l.standId
+        WHERE (:category='' OR p.category=:category) AND (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand)
+        ORDER BY central DESC,locationId,productId LIMIT 10001""")
+    suspend fun reportInventory(category:String,merchant:String,stand:String):List<com.printium.consign.domain.InventoryReportRow>
+    @Query("""SELECT s.id,s.normalizedCode AS label,s.merchantId,s.capacity,COALESCE((SELECT SUM(b.qty) FROM stock_balances b JOIN locations l ON b.locationId=l.id WHERE l.standId=s.id),0) AS occupied,s.active,
+        (SELECT COUNT(*) FROM visits v WHERE v.standId=s.id AND v.status='OPEN') AS openVisits
+        FROM stands s WHERE (:merchant='' OR s.merchantId=:merchant) AND (:stand='' OR s.id=:stand) ORDER BY s.id LIMIT 10001""")
+    suspend fun reportStands(merchant:String,stand:String):List<com.printium.consign.domain.StandReport>
+    @Query("SELECT COUNT(*) FROM merchants WHERE active=1 AND (:merchant='' OR id=:merchant)") suspend fun reportMerchantCount(merchant:String):Int
+    @Query("""SELECT m.id,p.skuNormalized AS sku,m.type,m.qty,m.occurredAt,m.referenceId,m.fromLocationId AS source,m.toLocationId AS destination
+        FROM stock_movements m JOIN products p ON p.id=m.productId LEFT JOIN locations a ON a.id=m.fromLocationId LEFT JOIN stands sa ON sa.id=a.standId
+        LEFT JOIN locations b ON b.id=m.toLocationId LEFT JOIN stands sb ON sb.id=b.standId
+        WHERE m.occurredAt>=:start AND m.occurredAt<:end AND (:category='' OR p.category=:category)
+        AND (:merchant='' OR sa.merchantId=:merchant OR sb.merchantId=:merchant) AND (:stand='' OR sa.id=:stand OR sb.id=:stand)
+        ORDER BY m.occurredAt,m.id LIMIT 10001""")
+    suspend fun reportMovements(start:Long,end:Long,merchant:String,stand:String,category:String):List<com.printium.consign.domain.ReportMovement>
     @Insert suspend fun insertProduct(value: Product)
     @Update suspend fun updateProduct(value: Product)
     @Query("SELECT * FROM products WHERE id=:id") suspend fun product(id: String): Product?
