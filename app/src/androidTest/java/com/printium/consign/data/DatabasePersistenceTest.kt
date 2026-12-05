@@ -46,7 +46,7 @@ class DatabasePersistenceTest {
     @Test fun schemaVersionOneAndPrivateFile() { runBlocking {
         CoreRepository(db).initialize()
         val version=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){ db.openHelper.readableDatabase.version }
-        assertEquals(1,version)
+        assertEquals(2,version)
         val database = context.getDatabasePath(name).canonicalFile
         val dataDir = java.io.File(context.applicationInfo.dataDir).canonicalFile
         assertTrue("Database file must exist", database.isFile)
