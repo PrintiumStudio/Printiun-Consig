@@ -158,7 +158,24 @@ def offline():
         route4=shell("ip","-4","route","get","1.1.1.1",check=False)
         route6=shell("ip","-6","route","get","2606:4700:4700::1111",check=False)
         def unreachable(result):
-            return result.returncode!=0 and bool(re.search(r"network is unreachable|no route to host",result.stdout+result.stderr,re.I))
+            # API26 iproute2 can return success for a kernel unreachable route.
+            # Accept only explicit negative routing evidence; normal routes,
+            # unknown errors, timeouts and empty successful output remain failures.
+            output=(result.stdout+result.stderr).strip()
+            if result.returncode!=0:
+                return bool(re.fullmatch(r"(?:RTNETLINK answers:\s*)?(?:Network is unreachable|No route to host)",output,re.I))
+            return bool(re.fullmatch(
+                r"unreachable\s+\S+\s+dev\s+lo\s+proto\s+kernel\s+src\s+::1\s+metric\s+4294967295\s+error\s+-101",
+                output,re.I))
+        # Exercise the exact legacy kernel result and negative controls before
+        # accepting it as evidence. No external network probe is sent.
+        def simulated(code,stdout="",stderr=""):
+            return subprocess.CompletedProcess([],code,stdout,stderr)
+        require(unreachable(simulated(2,stderr="RTNETLINK answers: Network is unreachable\n")),"IPv4 unreachable parser regression")
+        require(unreachable(simulated(0,"unreachable 2606:4700:4700::1111 dev lo  proto kernel  src ::1  metric 4294967295  error -101\n")),"API26 IPv6 unreachable parser regression")
+        require(not unreachable(simulated(0,"2606:4700:4700::1111 via fe80::1 dev wlan0 src 2001:db8::1")),"Reachable IPv6 route must fail")
+        require(not unreachable(simulated(0,"")),"Empty success must fail")
+        require(not unreachable(simulated(1,stderr="Permission denied")),"Unknown error must fail")
         no_route=not re.search(r"(?m)^default\b",routes4+"\n"+routes6) and unreachable(route4) and unreachable(route6)
         no_default=default is not None and default.group(1).strip().lower() in ("none","null","-1")
         ok=airplane=="1" and wifi=="0" and no_default and no_route
