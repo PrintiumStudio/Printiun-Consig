@@ -49,7 +49,7 @@ def source():
     ns=b'xmlns:android="http://schemas.android.com/apk/res/android">'
     ns_new=b'xmlns:android="http://schemas.android.com/apk/res/android"\n    xmlns:tools="http://schemas.android.com/tools">'
     launcher=b'        <activity android:name=".MainActivity" android:exported="true">\n'
-    removal=b'        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove"/>\n'
+    removal=b'        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" tools:ignore="MissingClass"/>\n'
     require(original_manifest.count(ns)==1 and original_manifest.count(launcher)==1,"unexpected baseline manifest")
     expected_manifest=original_manifest.replace(ns,ns_new).replace(launcher,removal+launcher)
     require((root/manifest_path).read_bytes()==expected_manifest,"unauthorized manifest change")
