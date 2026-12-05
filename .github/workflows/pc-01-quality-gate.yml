@@ -107,7 +107,11 @@ jobs:
           # A fresh metadata file avoids retaining superseded vulnerable coordinates.
           # This generation run is NOT trusted or accepted as a passing gate.
           rm gradle/verification-metadata.xml
-          ./gradlew --no-daemon --write-locks --write-verification-metadata sha256 :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
+          # Generate from an empty dependency cache, not the partially warmed failed build.
+          # Use exactly the task set that the independent clean replay uses.
+          export GRADLE_USER_HOME="$RUNNER_TEMP/pc01-generation-gradle"
+          test ! -e "$GRADLE_USER_HOME"
+          ./gradlew --no-daemon --write-locks --write-verification-metadata sha256 clean buildEnvironment :app:buildEnvironment :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
           # Known Kotlin multiplatform lock state can be stale after --write-locks.
           # Targeted regeneration only; keep verification strict and review the actual delta.
           ./gradlew --no-daemon --dependency-verification strict --update-locks org.jetbrains.kotlin:kotlin-stdlib-common :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
@@ -116,6 +120,7 @@ jobs:
           # A fresh cache proves denied artifacts cannot be silently reused.
           # No metadata generation, no lock updates, no trust overrides.
           export GRADLE_USER_HOME="$RUNNER_TEMP/pc01-clean-gradle"
+          test ! -e "$GRADLE_USER_HOME"
           ./gradlew --no-daemon --dependency-verification strict clean buildEnvironment :app:buildEnvironment :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
           git diff --stat -- app/gradle.lockfile gradle/verification-metadata.xml
           python3 scripts/verify-pc01.py junit app/build/test-results/testDebugUnitTest 36
