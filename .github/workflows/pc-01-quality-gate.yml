@@ -77,6 +77,8 @@ jobs:
           yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
           set -o pipefail
           "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Inspect actual build tooling dependency graph
+        run: ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment
       - name: Compile, lint and unit tests
         shell: bash
         run: |
