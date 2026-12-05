@@ -39,16 +39,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            MaterialTheme {
+            PrintiumTheme {
                 var startup by remember{mutableStateOf<Boolean?>(null)}
                 var startupAttempt by remember{mutableIntStateOf(0)}
                 LaunchedEffect(startupAttempt){startup=app.ensureStartup()}
                 if(startup!=true){
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)){
-                        Text(if(startup==null)"Verificando recuperação..." else "Recuperação necessária. Dados preservados; nenhuma gravação permitida.")
-                        if(startup==false)Button({startup=null;startupAttempt++}){Text("Verificar novamente")}
-                    }
-                    return@MaterialTheme
+                    if(startup==false){
+                        DisposableEffect(Unit){window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}}
+                        RecoveryScreen(app.backup){startup=null;startupAttempt++}
+                    }else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)){Text("Verificando recuperação...")}
+                    return@PrintiumTheme
                 }
                 val dashboard:DashboardViewModel=viewModel(factory=factory)
                 val backup:BackupViewModel=viewModel(factory=factory)
@@ -99,18 +99,17 @@ class MainActivity : ComponentActivity() {
                 BackHandler(route!="home"){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){if(route=="restoreReview")backup.discard{route="backup"}else back()}}
                 Column(Modifier.fillMaxSize().safeDrawingPadding()){
                     if(route !in setOf("backup","restoreReview")){
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                        TextButton({dashboard.load();route="home"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Início")}
-                        TextButton({tab="catalog";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Catálogo")}
-                        TextButton({tab="inventory";route=tab},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Estoque")}
-                        TextButton({planningHome()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Planejar")}
-                    }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                        TextButton({merchants()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Comércios")}
-                        TextButton({operations.deliveryOptions();route="delivery"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Entregas")}
-                        TextButton({financeList()},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Acertos")}
-                        TextButton({page=0;operations.schedule();route="agenda"},enabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){Text("Agenda")}
-                    }
+                    PrintiumNavigation(route,!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired,listOf(
+                        "Início" to {dashboard.load();route="home"},
+                        "Catálogo" to {tab="catalog";route=tab},
+                        "Estoque" to {tab="inventory";route=tab},
+                        "Planejar" to {planningHome()},
+                        "Comércios" to {merchants()},
+                        "Entregas" to {operations.deliveryOptions();route="delivery"},
+                        "Acertos" to {financeList()},
+                        "Agenda" to {page=0;operations.schedule();route="agenda"},
+                        "Relatórios" to {route="reports"}
+                    ))
                     }
                     Box(Modifier.weight(1f)){
                         when(route){

@@ -37,6 +37,8 @@ import com.printium.consign.domain.*
         itemsIndexed(s.ranks,key={_,r->r.product.id}){i,r->
             Text("${f.page.toLong()*50+i+1}º ${r.product.sku} — ${r.product.name}");Text("Vendidas: ${r.qty} | ${ReceiptRules.money(r.netCents)}")
             Text("Central: ${r.product.centralQty} | Expositor: ${r.product.standQty}")
+            Text("Distribuído global: ${r.distributedQty?.toString()?:"Não consultado"}")
+            if(r.historicalLabels.isNotEmpty())Text("Snapshots de vendas: "+r.historicalLabels.joinToString("; "))
             Text(if(r.evidence.inconsistent)"Histórico inconsistente" else if(r.evidence.days==0L)"Dados insuficientes" else "${r.evidence.visits} visitas / ${r.evidence.days} dias observáveis")
             if(r.evidence.censored)Text("Possível ruptura: demanda não observada integralmente")
             HorizontalDivider()

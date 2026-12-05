@@ -20,6 +20,6 @@ class ReportCsvWriter(private val context:Context){
     }
     suspend fun export(r:ReportSnapshot,uri:Uri)=withContext(Dispatchers.IO){
         require(uri.scheme=="content");val f=File.createTempFile("report-",".csv",context.cacheDir)
-        try{render(r,f);requireNotNull(context.contentResolver.openOutputStream(uri,"w")).use{out->f.inputStream().use{it.copyTo(out)};out.flush()}}finally{f.delete()}
+        try{render(r,f);require(BackupStorage(context).upload(f,uri)){"Copy not verified; inspect partial file"}}finally{f.delete()}
     }
 }

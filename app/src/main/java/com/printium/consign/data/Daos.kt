@@ -30,6 +30,8 @@ internal interface CoreDao {
         WHERE (:category='' OR p.category=:category) AND (p.skuNormalized LIKE :pattern ESCAPE '\' OR p.name LIKE :pattern ESCAPE '\')
         ORDER BY p.skuNormalized,p.id LIMIT 10001""")
     suspend fun planningProducts(central:String,location:String,category:String,pattern:String):List<com.printium.consign.domain.PlanningProduct>
+    @Query("""SELECT b.productId,SUM(b.qty) AS qty FROM stock_balances b JOIN locations l ON l.id=b.locationId WHERE l.type='STAND' GROUP BY b.productId ORDER BY b.productId LIMIT 10001""")
+    suspend fun planningDistribution():List<com.printium.consign.domain.DistributedStock>
     @Query("""SELECT p.id,p.skuNormalized AS sku,p.name,p.category,p.active,p.catalogRevision AS revision,p.reorderPointQty AS threshold,
         COALESCE(c.qty,0) AS centralQty,COALESCE(b.qty,0) AS standQty,p.costCents
         FROM products p LEFT JOIN stock_balances c ON c.productId=p.id AND c.locationId=:central

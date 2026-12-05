@@ -19,7 +19,10 @@ class PlanningReadRepository(private val db:ConsignDatabase,private val clock:Cl
     suspend fun ranking(f:RankingFilter):List<SalesRank> = db.withTransaction{
         check(f.window);require(f.page>=0);CatalogRules.text(f.category,80)
         val location=if(f.standId.isEmpty())"" else requireNotNull(dao.standLocation(f.standId)).id
-        val ranked=SalesRankingRules.rank(products(location,f.category,f.query),sales(f),exposure(f),f.window,f.sort)
+        val sales=sales(f)
+        val distribution=dao.planningDistribution().also{SalesRankingRules.bounded(it.size)}.associate{it.productId to it.qty}
+        val historical=sales.groupBy{it.productId}.mapValues{(_,v)->v.map{it.skuSnapshot+" — "+it.nameSnapshot}.distinct().sorted()}
+        val ranked=SalesRankingRules.rank(products(location,f.category,f.query),sales,exposure(f),f.window,f.sort).map{it.copy(distributedQty=distribution[it.product.id]?:0,historicalLabels=historical[it.product.id].orEmpty())}
         val offset=minOf(ranked.size.toLong(),f.page.toLong()*50).toInt()
         ranked.drop(offset).take(50)
     }

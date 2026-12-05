@@ -18,4 +18,14 @@ object ProductionRules{
         return ProductionPlan(lines,blocked,InventoryRules.total(all.map{it.spaceShortage}))
     }
     fun estimate(qty:Long,perUnit:Long?):Long?{require(qty>=0);return perUnit?.let{require(it>=0);Math.multiplyExact(qty,it)}}
+    fun estimates(qty:Long,minutes:Long?,tenthsGram:Long?):ProductionEstimate{
+        require(qty>=0)
+        require(minutes==null||minutes in 0..1000000)
+        require(tenthsGram==null||tenthsGram in 0..10000000)
+        return ProductionEstimate(estimate(qty,minutes),estimate(qty,tenthsGram))
+    }
+    fun combined(rows:List<ProductionEstimate>):ProductionEstimate{
+        fun sum(v:List<Long?>):Long?=if(v.any{it==null})null else v.fold(0L){a,b->Math.addExact(a,requireNotNull(b))}
+        return ProductionEstimate(sum(rows.map{it.minutes}),sum(rows.map{it.tenthsGram}))
+    }
 }

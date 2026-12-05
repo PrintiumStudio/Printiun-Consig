@@ -15,6 +15,9 @@ import com.printium.consign.domain.*
     val selected=remember{mutableStateMapOf<String,Boolean>()}
     val reserves=remember{mutableStateMapOf<String,String>()}
     val actual=remember{mutableStateMapOf<String,String>()}
+    val minutes=remember{mutableStateMapOf<String,String>()}
+    val grams=remember{mutableStateMapOf<String,String>()}
+    fun estimate(l:ProductionNeed):ProductionEstimate?=runCatching{ProductionRules.estimates(l.produce,minutes[l.productId]?.takeIf{it.isNotBlank()}?.toLong(),grams[l.productId]?.takeIf{it.isNotBlank()}?.let{java.math.BigDecimal(it.replace(",","." )).movePointRight(1).longValueExact()})}.getOrNull()
     var horizon by remember{mutableStateOf("7")};var buffer by remember{mutableStateOf("20")};var reason by remember{mutableStateOf("")}
     var query by remember{mutableStateOf("")};var error by remember{mutableStateOf(false)}
     LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("production-list")){
@@ -29,8 +32,12 @@ import com.printium.consign.domain.*
         items(s.production?.lines.orEmpty(),key={"need-"+it.productId}){l->
             Text(l.sku+" | Necessidade ${l.need} | Central ${l.central} | Produzir ${l.produce}");Text("Falta entrega ${l.deliveryShortage} | Falta reserva ${l.reserveShortage}")
             OutlinedTextField(reserves[l.productId].orEmpty(),{reserves[l.productId]=it},label={Text("Reserva central opcional")})
+            OutlinedTextField(minutes[l.productId].orEmpty(),{minutes[l.productId]=it},label={Text("Minutos por peça (opcional)")},modifier=Modifier.testTag("minutes-"+l.productId),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            OutlinedTextField(grams[l.productId].orEmpty(),{grams[l.productId]=it},label={Text("Gramas por peça (0,1 g; opcional)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            val e=estimate(l)
+            Text(if(e==null)"Estimativa inválida" else "Minutos-máquina: ${e.minutes?:"Desconhecido"} | Material g: ${e.tenthsGram?.let{java.math.BigDecimal.valueOf(it,1).toPlainString()}?:"Desconhecido"}")
         }
-        item{Text("Registrar produção concluída");OutlinedTextField(query,{query=it},label={Text("Buscar SKU")})}
+        item{val lines=s.production?.lines.orEmpty();val estimates=lines.map(::estimate);if(lines.isNotEmpty()){val total=runCatching{if(estimates.any{it==null})null else ProductionRules.combined(estimates.filterNotNull())}.getOrNull();Text("Estimativa total (não registra estoque): ${total?.minutes?:"Desconhecido"} min | ${total?.tenthsGram?.let{java.math.BigDecimal.valueOf(it,1).toPlainString()}?:"Desconhecido"} g")};Text("Registrar produção concluída");OutlinedTextField(query,{query=it},label={Text("Buscar SKU")})}
         items(s.products.filter{it.sku.contains(query,true)||it.name.contains(query,true)},key={"actual-"+it.id}){p->
             Text(p.sku+" — "+p.name+" | Central "+p.centralQty)
             OutlinedTextField(actual[p.id].orEmpty(),{actual[p.id]=it},label={Text("Peças prontas")},modifier=Modifier.testTag("actual-"+p.id),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
