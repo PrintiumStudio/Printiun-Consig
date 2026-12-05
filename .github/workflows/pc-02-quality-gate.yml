@@ -245,10 +245,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2 -memory ${{ matrix.api == 26 && 2048 || 2048 }}
           script: |
             python3 scripts/verify-pc01.py offline
-            result=0
-            python3 scripts/verify-pc02.py instrument-shared "$RUNNER_TEMP/pc02-apks" || result=$?
-            python3 scripts/verify-pc01.py offline || exit 1
-            test "$result" -eq 0
+            result=0; python3 scripts/verify-pc02.py instrument-shared "$RUNNER_TEMP/pc02-apks" || result=$?; python3 scripts/verify-pc01.py offline || exit 1; test "$result" -eq 0
             python3 scripts/verify-pc02.py junit app/build/outputs/androidTest-results/connected 66
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

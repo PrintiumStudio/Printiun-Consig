@@ -2,7 +2,6 @@ package com.printium.consign.data
 
 import android.content.Context
 import android.graphics.*
-import android.media.ExifInterface
 import android.net.Uri
 import com.printium.consign.domain.*
 import java.io.*
@@ -53,8 +52,7 @@ class PhotoStore(context: Context, private val db: ConsignDatabase) {
         val decoded=requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply { inSampleSize=sample }))
         var oriented:Bitmap?=null; var scaled:Bitmap?=null; var opaque:Bitmap?=null
         try {
-            val orientation=if(declared=="image/jpeg") ExifInterface(ByteArrayInputStream(bytes))
-                .getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL) else ExifInterface.ORIENTATION_NORMAL
+            val orientation=if(declared=="image/jpeg") PhotoPolicy.jpegOrientation(bytes) else 1
             val matrix=Matrix()
             when(orientation) {
                 2->matrix.setScale(-1f,1f)

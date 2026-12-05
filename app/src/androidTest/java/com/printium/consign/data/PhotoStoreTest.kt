@@ -54,14 +54,39 @@ class PhotoStoreTest {
     }
     @Test fun I16ExifAndHash():Unit=runBlocking{
         val bytes=jpegWithExif()
-        val source=android.media.ExifInterface(java.io.ByteArrayInputStream(bytes))
-        assertEquals(6,source.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,0))
-        assertNotNull("Fixture must actually contain GPS metadata",source.getAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE))
+        // Independently inspect fixture TIFF fields by their known byte offsets.
+        // Do not depend on the Android 8 framework reader, which returned 0 for this valid APP1.
+        val header=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0x0112,header.getShort(22).toInt() and 65535)
+        assertEquals(6,header.getShort(30).toInt() and 65535)
+        assertEquals(0x8825,header.getShort(34).toInt() and 65535)
+        assertEquals(38,header.getInt(42))
+        assertEquals(2,header.getShort(50).toInt() and 65535)
+        assertEquals(2,header.getShort(64).toInt() and 65535)
+        assertEquals(68,header.getInt(72))
+        assertEquals(1,header.getInt(80))
+        assertEquals(6,PhotoPolicy.jpegOrientation(bytes))
         store.withSynthetic(bytes,"image/jpeg"){p->
             val file=java.io.File(context.filesDir,"catalog_photos/"+p.relativePath)
             assertEquals(p.sha256,PhotoPolicy.digest(file.readBytes()))
-            val exif=android.media.ExifInterface(java.io.ByteArrayInputStream(file.readBytes()))
-            assertNull(exif.getAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE))
+            // Independently inspect all pre-SOS JPEG segments: no APP1 (EXIF/XMP),
+            // APP13 (IPTC), or COM survives re-encoding. Never rely on a reader
+            // returning null to prove privacy on API26.
+            val output=file.readBytes()
+            var pos=2
+            var sawScan=false
+            while(pos<output.size) {
+                assertEquals(255,output[pos++].toInt() and 255)
+                while(pos<output.size && output[pos].toInt() and 255==255)pos++
+                val marker=output[pos++].toInt() and 255
+                if(marker==0xda){sawScan=true;break}
+                assertFalse("Metadata segment survived: "+marker,marker in setOf(0xe1,0xed,0xfe))
+                val size=(output[pos].toInt() and 255)*256+(output[pos+1].toInt() and 255)
+                assertTrue(size>=2 && pos+size<=output.size)
+                pos+=size
+            }
+            assertTrue(sawScan)
+            assertEquals(1,PhotoPolicy.jpegOrientation(output))
             val bitmap=store.verifiedBitmap(p)!!
             try{assertEquals(16,bitmap.width);assertEquals(32,bitmap.height)}finally{bitmap.recycle()}
         }
