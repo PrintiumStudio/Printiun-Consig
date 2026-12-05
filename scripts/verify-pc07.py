@@ -24,6 +24,8 @@ def generated():
 def source():
     paths=set(re.findall(r"^- \x60([^\x60]+)\x60 — ",scope.read_text(),re.M))
     require(len(paths)==65,"approved scope count differs")
+    # PC-07.1: owner-approved exact lock membership correction; no version or checksum changes.
+    paths.add("app/gradle.lockfile")
     require(git("merge-base",base,"HEAD").decode().strip()==base,"wrong base")
     diff=set(git("diff","--name-only",base,"HEAD").decode().splitlines())
     require(diff<=paths,"unexpected scope: "+str(diff-paths))
@@ -36,7 +38,12 @@ def source():
         require((root/p).is_file(),"missing "+p)
         if not p.endswith(".py"):
             require(not re.search(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[A-Z0-9]{16}",(root/p).read_text(errors="replace")),"possible secret in "+p)
-    for p in ["app/gradle.lockfile","gradle/verification-metadata.xml","app/src/main/AndroidManifest.xml",schema,v2,v2.replace("/2.json","/1.json")]:
+    locked=git("show",base+":app/gradle.lockfile")
+    old=b"org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=releaseRuntimeClasspath,releaseUnitTestRuntimeClasspath"
+    new=b"org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=releaseUnitTestRuntimeClasspath"
+    require(locked.count(old)==1,"unexpected baseline lock membership")
+    require((root/"app/gradle.lockfile").read_bytes()==locked.replace(old,new),"unauthorized lock change")
+    for p in ["gradle/verification-metadata.xml","app/src/main/AndroidManifest.xml",schema,v2,v2.replace("/2.json","/1.json")]:
         require((root/p).read_bytes()==git("show",base+":"+p),"protected bytes changed: "+p)
     pc02.security_metadata()
     pc02.generated_schema()
