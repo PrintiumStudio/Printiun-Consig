@@ -35,7 +35,9 @@ class FinalExperienceTest{
         var refresh=0
         compose.setContent{MaterialTheme{StandDetailScreen(OperationsState(stand=stand,visits=listOf(visit)),{},{},{_,_->},{_,_->},{_,_->refresh++},{},{},{})}}
         // Real scrollable editor: reason, then reset confirmation must not mutate before explicit approval.
+        compose.onNodeWithTag("stand-list").performScrollToIndex(1)
         compose.onNodeWithText("Motivo de cancelamento/recontagem").performScrollTo().performTextInput("fixture")
+        compose.onNodeWithTag("stand-list").performScrollToIndex(2)
         compose.onNodeWithText("Atualizar contagem").performScrollTo().performClick()
         compose.onNodeWithText("Cancelar").performClick();compose.runOnIdle{assertEquals(0,refresh)}
     }

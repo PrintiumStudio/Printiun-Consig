@@ -84,6 +84,8 @@ class PhotoStore(context: Context, private val db: ConsignDatabase) {
                 FileOutputStream(tmp).use { it.write(bytes);it.fd.sync() }
                 require(PhotoPolicy.digest(tmp.readBytes())==hash)
                 check(tmp.renameTo(target));check(target.isFile)
+                BackupStorage.syncDirectory(directory())
+                BackupStorage.syncDirectory(app.filesDir.canonicalFile)
             } finally { tmp.delete() }
         }
         return Photo(UUID.nameUUIDFromBytes(hash.toByteArray(Charsets.UTF_8)).toString(),target.name,"image/jpeg",hash)

@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.printium.consign.data.Visit
 import java.time.LocalDate
@@ -17,7 +18,7 @@ import java.time.LocalDate
     var end by rememberSaveable(s.id){mutableStateOf(LocalDate.now().toString())}
     var reason by rememberSaveable(s.id){mutableStateOf("")}
     var refreshCandidate by remember{mutableStateOf<Visit?>(null)}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)){
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("stand-list")){
         item{Text(s.normalizedCode,style=MaterialTheme.typography.headlineSmall);Text("Capacidade: "+s.capacity);Text("Ocupação: "+state.occupied);Text("Vagas: "+(s.capacity-state.occupied));Text(if(s.active)"Ativo" else "Inativo")
             Row{TextButton(edit,enabled=!state.busy){Text("Editar")};TextButton({activate(!s.active)},enabled=!state.busy){Text(if(s.active)"Inativar" else "Reativar")}}
             TextButton({planning(s.id)},enabled=s.active&&!state.busy){Text("Planejar reposição / rotação")}

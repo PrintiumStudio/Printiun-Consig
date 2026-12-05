@@ -47,10 +47,10 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
         }finally{password.fill('\u0000');storage.cleanup(stage)}
     }
     suspend fun export(uri:Uri,password:CharArray)=exportInternal(uri,password).receipt
-    suspend fun safety(staged:StagedRestore,uri:Uri,password:CharArray):SafetyBackup{
+    suspend fun safety(staged:StagedRestore,uri:Uri,password:CharArray):SafetyBackup=withContext(Dispatchers.IO){
         require(storage.distinct(staged.source,uri))
         require(storage.verifyCopy(storage.safe(staged.dir,"incoming"),staged.source))
-        return exportInternal(uri,password).also{require(storage.verifyCopy(storage.safe(staged.dir,"incoming"),staged.source));require(it.receipt.verified&&it.digest==staged.review.currentDigest){"Current data changed or safety copy not verified"}}
+        exportInternal(uri,password).also{require(storage.verifyCopy(storage.safe(staged.dir,"incoming"),staged.source));require(it.receipt.verified&&it.digest==staged.review.currentDigest){"Current data changed or safety copy not verified"}}
     }
     private suspend fun unpack(uri:Uri,password:CharArray,dir:File):BackupManifest{
         val cipher=storage.safe(dir,"incoming");val plain=storage.safe(dir,"payload")

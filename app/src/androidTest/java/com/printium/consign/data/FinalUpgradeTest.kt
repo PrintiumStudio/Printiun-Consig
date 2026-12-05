@@ -138,7 +138,25 @@ class FinalUpgradeTest{
     @Test fun PC07I35Reopen(){runBlocking{val d=legacy(2);val expected=BackupTableCodec.tables.associate{it.name to BackupTableCodec.count(d.openHelper.writableDatabase,it)};d.close();db=null;val next=open();assertEquals(expected,BackupTableCodec.tables.associate{it.name to BackupTableCodec.count(next.openHelper.writableDatabase,it)});assertEquals(14,expected.size)}}
     @Test fun PC07I36History(){runBlocking{val d=legacy(1).coreDao();assertEquals("Old",d.sales("set").single().nameSnapshot);assertEquals(500L,d.settlement("set")!!.grossCents);assertEquals(100L,d.payments("set").single().amountCents);assertEquals("p",d.audit("op")!!.resultRef)}}
     @Test fun PC07I37Dedup(){runBlocking{val h=Pc06Harness();try{val f=h.populate();val before=h.fingerprint();assertEquals(h.dao.product(f.product)!!.photoId,h.dao.productBySku("SECOND")!!.photoId);assertEquals(2,before.photos.size)}finally{h.cleanup()}}}
-    @Test fun PC07I38Replay(){runBlocking{val first=open();val core=CoreRepository(first);core.initialize();val p=success(core.createProduct("same","REPLAY","Fixture",500,100));first.close();db=null;val next=open();assertEquals(OperationResult.Success(p,true),CoreRepository(next).createProduct("same","REPLAY","Fixture",500,100))}}
+    private suspend fun upgradeEvidence(mode:String){
+        val context:Context=ApplicationProvider.getApplicationContext()
+        val db=DatabaseProvider.get(context);val core=CoreRepository(db);val dao=db.coreDao();val photos=PhotoStore(context,db)
+        if(mode=="seed"){
+            val f=fixture(core,dao);val set=closeTwenty(core,f);success(core.recordPayment("upgrade-pay",set,100,"CASH"))
+            val bmp=android.graphics.Bitmap.createBitmap(32,32,android.graphics.Bitmap.Config.ARGB_8888);bmp.eraseColor(Color.BLUE)
+            val raw=ByteArrayOutputStream();check(bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,raw));bmp.recycle()
+            photos.withSynthetic(raw.toByteArray(),"image/jpeg"){p->db.withTransaction{dao.insertPhoto(p);dao.updateProduct(dao.product(f.product)!!.copy(photoId=p.id))}}
+        }else require(mode=="verify")
+        val product=dao.productBySku("TEST-SKU")!!;assertNotNull(product.photoId)
+        val set=dao.audit("close")!!.resultRef;assertEquals(100L,dao.payments(set).single().amountCents)
+        val storage=BackupStorage(context);val snapshot=withContext(Dispatchers.IO){photos.exclusive{MaintenanceCoordinator.forDatabase(db).exclusive{BackupSnapshotRepository(db,photos,storage).fingerprint()}}}
+        assertTrue(snapshot.tables.all{it.count>0});assertEquals(1,snapshot.photos.size)
+        android.util.Log.i("PC07_UPGRADE","mode=$mode digest="+snapshot.digest)
+    }
+    @Test fun PC07I38Replay(){runBlocking{
+        val mode=androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("pc07Upgrade")
+        if(mode!=null){upgradeEvidence(mode);return@runBlocking}
+        val first=open();val core=CoreRepository(first);core.initialize();val p=success(core.createProduct("same","REPLAY","Fixture",500,100));first.close();db=null;val next=open();assertEquals(OperationResult.Success(p,true),CoreRepository(next).createProduct("same","REPLAY","Fixture",500,100))}}
     @Test fun PC07I39Draft(){runBlocking{val h=Pc06Harness();try{h.populate();val before=h.fingerprint().digest;val(u,r)=h.export();assertEquals(before,r.digest);val s=h.inspect(u);try{assertEquals(2L,s.review.incomingCounts.getValue("visits"));assertEquals(2L,s.review.incomingCounts.getValue("payments"));assertEquals(before,s.review.incomingDigest)}finally{h.backup.discard(s)}}finally{h.cleanup()}}}
     @Test fun PC07I40Contract(){runBlocking{val d=legacy(1);d.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())};assertEquals("com.printium.consign",context.packageName);assertEquals(14,BackupTableCodec.tables.size);assertEquals(3,d.coreDao().settings()!!.schemaVersion)}}
 }

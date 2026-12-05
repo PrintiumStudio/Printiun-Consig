@@ -17,7 +17,7 @@ import com.printium.consign.domain.*
         items(p.draft.rows,key={it.count.productId}){r->Text(r.product.skuNormalized+" | Vendidas "+r.count.soldQty+" | Unit. "+ReceiptRules.money(r.product.priceCents)+" | Desconto "+ReceiptRules.money(r.count.draftDiscountCents))}
         item{
             Text("Bruto: "+ReceiptRules.money(t.gross));Text("Descontos: "+ReceiptRules.money(t.discounts));Text("Líquido: "+ReceiptRules.money(t.net));Text("Imposto separado: "+ReceiptRules.money(t.tax))
-            Text("Comissão: "+ReceiptRules.money(t.commission));Text("Printium a receber: "+ReceiptRules.money(t.due));Text("Custo vendido (interno): "+(t.productionCost?.let(ReceiptRules::money)?:"Indisponível"))
+            Text("Comissão: "+ReceiptRules.money(t.commission)+" ("+java.math.BigDecimal.valueOf(p.draft.merchant.commissionBps.toLong(),2).toPlainString()+"%)");Text("Printium a receber: "+ReceiptRules.money(t.due));Text("Custo vendido (interno): "+(t.productionCost?.let(ReceiptRules::money)?:"Indisponível"))
             Text("Margem interna antes de despesas: "+(FinanceRules.margin(t)?.let(ReceiptRules::money)?:"Indisponível"))
             message?.let{Text(it)}
             Button({dialog=true},enabled=!busy,modifier=Modifier.testTag("finance-close")){Text("Confirmar acerto")}

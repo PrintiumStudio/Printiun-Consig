@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(selected){if(selected!=null && state.selectedId!=selected)model.select(requireNotNull(selected))}
                 fun back(){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";"financeReview"->"count";"payment","receipt"->"financeDetail";"count","financeDetail"->"finance";"planReview"->planningReturn;"reportPreview"->"reports";"restoreReview"->"backup";"ranking","replenish","rotation","production","planHistory"->"planning";else->"home"}}}
+                LaunchedEffect(bs.recoveryRequired){if(bs.recoveryRequired&&!bs.busy){route="home";selected=null;merchantId="";standId="";planningStand="";financeVisit="";viewModelStore.clear();startup=false}}
                 DisposableEffect(route){if(route in setOf("backup","restoreReview"))window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}}
                 BackHandler(route!="home"){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){if(route=="restoreReview")backup.discard{route="backup"}else back()}}
                 Column(Modifier.fillMaxSize().safeDrawingPadding()){

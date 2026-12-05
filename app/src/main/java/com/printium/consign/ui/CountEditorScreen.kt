@@ -22,6 +22,7 @@ import com.printium.consign.domain.*
     LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("count-list")){
         item{Text("Contagem semanal",style=MaterialTheme.typography.headlineSmall);Text(d.merchant.name+" / "+d.stand.normalizedCode)
             Text("Reconciliados: "+d.rows.count{CountDraftRules.ready(it.count)}+" / "+d.rows.size)
+            Text("Confira cada SKU. Perdas, avarias e devoluções são separadas das vendas.")
             if(d.stale)Text("Estoque alterado. Reinicie a contagem com confirmação.")
             if(d.visit.status!="OPEN")Text("Visita "+d.visit.status+" — somente leitura")
             message?.let{Text(it)}
