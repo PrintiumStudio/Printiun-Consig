@@ -33,6 +33,8 @@ def source():
     for p in generated[:2]:
         require((root/p).read_bytes()==git("show","HEAD:"+p),"uncommitted security file: "+p)
     security_metadata()
+    require(sha(generated[0])=="30e3ee3faf08e41428e87a1b52a6e315e6a6c78384c5211393219c2c2124a5b5","reviewed metadata hash differs")
+    require(sha(generated[1])=="df082faf93c92809bb33e72e150abc1ffaae9635781bf1ecda3d887a70e30f94","reviewed lock hash differs")
     manifest=ET.parse(root/"app/src/main/AndroidManifest.xml").getroot()
     require(not manifest.findall("uses-permission"),"unexpected permissions")
     require(manifest.find("application").get("{http://schemas.android.com/apk/res/android}allowBackup")=="false","backup enabled")
