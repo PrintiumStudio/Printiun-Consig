@@ -1,0 +1,206 @@
+name: PC-02 Quality Gate
+on:
+  push:
+    branches: [feature/pc-02-smart-catalog-inventory]
+permissions:
+  contents: read
+concurrency:
+  group: pc02-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact public SHA-256 commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+      - run: python3 scripts/verify-pc02.py strict
+  build-lint-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Checkout exact public SHA-256 commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+      - name: Verify source and configure JDK
+        run: |
+          python3 scripts/verify-pc02.py source
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$RUNNER_TEMP/android-sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            sdk="$RUNNER_TEMP/android-sdk"
+            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            mkdir -p "$sdk/cmdline-tools"
+            zip="$RUNNER_TEMP/commandlinetools-linux-15859902.zip"
+            curl --fail --silent --show-error --location --retry 3 "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" -o "$zip"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $zip" | sha256sum -c -
+            unzip -q "$zip" -d "$RUNNER_TEMP/pc01-sdk-extract"
+            mv "$RUNNER_TEMP/pc01-sdk-extract/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "$sdk/emulator" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Inspect actual build tooling dependency graph
+        run: ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment
+      - name: Compile, lint and unit tests (strict)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies
+          python3 scripts/verify-pc02.py junit app/build/test-results/testDebugUnitTest 60
+          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/SHA256SUMS
+          python3 scripts/verify-pc02.py generated
+      - name: Collect actual generated Room schema (review required)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib, base64, hashlib
+          name='app/schemas/com.printium.consign.data.ConsignDatabase/2.json'
+          p=pathlib.Path(name)
+          if p.is_file():
+              raw=p.read_bytes()
+              print('PC02_GENERATED_BEGIN '+name+' '+hashlib.sha256(raw).hexdigest())
+              b64=base64.b64encode(raw).decode()
+              for i in range(0,len(b64),3000): print('PC02_GENERATED_CHUNK '+b64[i:i+3000])
+              print('PC02_GENERATED_END '+name)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pc02-build-evidence
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            app/gradle.lockfile
+            gradle/verification-metadata.xml
+            app/schemas/
+            app/build/test-results/
+            app/build/reports/
+            build/reports/dependency-verification/
+            app/build/outputs/apk/debug/
+  instrumented:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 36]
+    steps:
+      - name: Checkout exact public SHA-256 commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+      - name: Verify source and prepare Android SDK
+        run: |
+          python3 scripts/verify-pc02.py source
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$RUNNER_TEMP/android-sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            sdk="$RUNNER_TEMP/android-sdk"
+            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            mkdir -p "$sdk/cmdline-tools"
+            zip="$RUNNER_TEMP/commandlinetools-linux-15859902.zip"
+            curl --fail --silent --show-error --location --retry 3 "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" -o "$zip"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $zip" | sha256sum -c -
+            unzip -q "$zip" -d "$RUNNER_TEMP/pc01-sdk-extract"
+            mv "$RUNNER_TEMP/pc01-sdk-extract/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "$sdk/emulator" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare test APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies
+          python3 scripts/verify-pc02.py generated
+      - name: Stop idle Gradle processes before emulator
+        run: ./gradlew --stop
+      - name: Run on emulator without network
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2 -memory ${{ matrix.api == 26 && 2048 || 2048 }}
+          script: |
+            python3 scripts/verify-pc01.py offline
+            ./gradlew --no-daemon --offline :app:connectedDebugAndroidTest
+            python3 scripts/verify-pc02.py junit app/build/outputs/androidTest-results/connected 66
+            python3 scripts/verify-pc01.py offline
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pc02-instrumented-api-${{ matrix.api }}
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+  aggregate:
+    runs-on: ubuntu-24.04
+    if: always()
+    needs: [validate, build-lint-unit, instrumented]
+    steps:
+      - name: Fail if any required job is not successful
+        env:
+          VALIDATE: ${{ needs.validate.result }}
+          BUILD: ${{ needs.build-lint-unit.result }}
+          TESTS: ${{ needs.instrumented.result }}
+        run: |
+          test "$VALIDATE" = success
+          test "$BUILD" = success
+          test "$TESTS" = success
+          echo "Automated PC-02 gates passed; physical device and owner approval remain separate."

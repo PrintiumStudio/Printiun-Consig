@@ -1,0 +1,125 @@
+"""PC-02 exact-scope, schema, supply-chain and test evidence checks. No trust bypass."""
+import hashlib, json, pathlib, re, subprocess, sys, urllib.request, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+import xml.etree.ElementTree as ET
+root=pathlib.Path(__file__).resolve().parents[1]
+base="724b7b2a956b2756b7348fea64ae5b5e18ccb9e57f3bd1a6c625059fa6a8cdd1"
+scope=root/"docs/PC-02-SMART-CATALOG-INVENTORY-SCOPE.md"
+schema_path="app/schemas/com.printium.consign.data.ConsignDatabase/2.json"
+generated=["gradle/verification-metadata.xml","app/gradle.lockfile","app/schemas/com.printium.consign.data.ConsignDatabase/1.json"]
+def require(ok,message):
+    if not ok: raise SystemExit(message)
+def git(*args):
+    return subprocess.check_output(["git",*args],cwd=root)
+def sha(path):
+    return hashlib.sha256((root/path).read_bytes()).hexdigest()
+def source():
+    paths=set(re.findall(r"^- \x60([^\x60]+)\x60 — ",scope.read_text(),re.M))
+    require(len(paths)==36,"scope count differs")
+    diff=set(git("diff","--name-only",base,"HEAD").decode().splitlines())
+    require(diff<=paths,"unexpected paths: "+str(diff-paths))
+    require(git("merge-base",base,"HEAD").decode().strip()==base,"approved baseline not ancestor")
+    missing={p for p in paths if not (root/p).is_file()}
+    require(missing<= {schema_path},"unexpected missing paths: "+str(missing))
+    require(diff==paths-missing,"scope changes incomplete")
+    for p in generated+["gradle/wrapper/gradle-wrapper.jar","gradle/wrapper/gradle-wrapper.properties","app/build.gradle.kts","build.gradle.kts","settings.gradle.kts","gradle/libs.versions.toml","app/src/main/AndroidManifest.xml","app/src/main/res/xml/backup_rules.xml","app/src/main/res/xml/data_extraction_rules.xml"]:
+        require((root/p).read_bytes()==git("show",base+":"+p),"protected baseline changed: "+p)
+    require(sha(generated[2])=="60e6aa4680898aa5c21a3611f4f33f41d94b558388d63df4aa7db73190d14a4f","v1 schema hash")
+    require(sha(generated[0])=="30e3ee3faf08e41428e87a1b52a6e315e6a6c78384c5211393219c2c2124a5b5","verification hash")
+    require(sha(generated[1])=="e94446a43a3993103f5e261e14a69ad4c2a56ef59d9d5e7c391ed6f9fe6710ee","lock hash")
+    manifest=ET.parse(root/"app/src/main/AndroidManifest.xml").getroot()
+    require(not manifest.findall("uses-permission"),"unexpected permissions")
+    require(manifest.find("application").get("{http://schemas.android.com/apk/res/android}allowBackup")=="false","backup enabled")
+    for p in diff:
+        require(not re.search(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[A-Z0-9]{16}",(root/p).read_text(errors="replace")),"possible secret in "+p)
+    print("PC02_SCOPE",len(diff),"missing",sorted(missing),flush=True)
+    return missing
+def generated_schema():
+    require((root/schema_path).is_file(),"Room did not export schema")
+    old=json.loads((root/generated[2]).read_text())["database"]
+    new=json.loads((root/schema_path).read_text())["database"]
+    require(new["version"]==2,"not schema v2")
+    a={e["tableName"]:e for e in old["entities"]}
+    b={e["tableName"]:e for e in new["entities"]}
+    require(len(a)==len(b)==14 and a.keys()==b.keys(),"table set changed")
+    for name in a:
+        if name!="products":
+            require(a[name]==b[name],"unexpected table mutation: "+name)
+    old_p,new_p=a["products"],b["products"]
+    old_cols={x["columnName"]:x for x in old_p["fields"]}
+    new_cols={x["columnName"]:x for x in new_p["fields"]}
+    require(set(new_cols)-set(old_cols)=={"catalogRevision","reorderPointQty"},"wrong additions")
+    require(all(new_cols.get(k)==v for k,v in old_cols.items()),"old fields changed")
+    rev=new_cols["catalogRevision"];point=new_cols["reorderPointQty"]
+    require(rev["affinity"]=="INTEGER" and rev["notNull"] and str(rev.get("defaultValue"))=="0","bad revision")
+    require(point["affinity"]=="INTEGER" and not point["notNull"],"bad threshold")
+    for k in ("indices","foreignKeys","primaryKey"):
+        require(old_p.get(k)==new_p.get(k),"products constraint changed "+k)
+    if schema_path in git("ls-files",schema_path).decode().splitlines():
+        require((root/schema_path).read_bytes()==git("show","HEAD:"+schema_path),"committed schema differs from generated")
+    print("PC02_SCHEMA_V2_VERIFIED",sha(schema_path),flush=True)
+def supply_chain():
+    missing=source()
+    # Audit even on bootstrap, but a missing generated schema keeps validate red.
+    metadata=ET.parse(root/generated[0]).getroot()
+    components=[e for e in metadata.iter() if e.tag.split("}")[-1]=="component"]
+    require(components, "verification metadata empty")
+    require(any(e.tag.split("}")[-1]=="sha256" for e in metadata.iter()), "no SHA-256 verification entries")
+    lock=(root/generated[1]).read_text()
+    require(any(x.count(":")>=2 and "=" in x for x in lock.splitlines() if not x.startswith("#")), "lockfile empty")
+    queries=[]
+    for c in components:
+        if all(c.get(x) for x in ("group","name","version")):
+            queries.append({"package":{"ecosystem":"Maven","name":c.get("group")+":"+c.get("name")},"version":c.get("version")})
+    require(queries,"no Maven components to check")
+    # Only public Maven coordinates, never local/customer data.
+    findings=set()
+    for i in range(0,len(queries),50):
+        body=json.dumps({"queries":queries[i:i+50]}).encode()
+        req=urllib.request.Request("https://api.osv.dev/v1/querybatch",data=body,headers={"Content-Type":"application/json"})
+        with urllib.request.urlopen(req,timeout=40) as response:
+            result=json.load(response)
+        require(len(result.get("results",[]))==len(queries[i:i+50]),"incomplete vulnerability response")
+        for query, item in zip(queries[i:i+50],result["results"]):
+            for v in item.get("vulns",[]):
+                advisory=v["id"]
+                findings.add(advisory)
+                print("PC01_ADVISORY",query["package"]["name"],query["version"],advisory,flush=True)
+    # OSV querybatch returns abbreviated advisory records; fetch full details by ID.
+    def fetch_advisory(advisory):
+        url="https://api.osv.dev/v1/vulns/"+urllib.parse.quote(advisory,safe="")
+        with urllib.request.urlopen(url,timeout=30) as response:
+            detail=json.load(response)
+        require(detail.get("id")==advisory,"advisory response ID mismatch")
+        return detail
+    if findings:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for detail in pool.map(fetch_advisory,sorted(findings)):
+                for affected in detail.get("affected",[]):
+                    pkg=affected.get("package",{})
+                    if pkg.get("ecosystem")!="Maven":
+                        continue
+                    fixes=sorted({event["fixed"] for version_range in affected.get("ranges",[]) for event in version_range.get("events",[]) if "fixed" in event})
+                    print("PC01_ADVISORY_FIXES",detail["id"],pkg.get("name"),json.dumps(fixes),flush=True)
+    require(not findings,"OSV reported known advisories: "+str(sorted(findings)))
+    print("OSV Maven check: no advisories returned; ecosystem coverage is not exhaustive")
+    require(not missing,"generated Room v2 schema not yet committed")
+    generated_schema()
+
+def junit(directory,expected):
+    cases=[]
+    for p in (root/directory).rglob("*.xml"): cases.extend(ET.parse(p).iter("testcase"))
+    names={(e.get("classname"),e.get("name")) for e in cases}
+    require(len(names)==expected,f"Distinct cases {len(names)}, expected {expected}")
+    require(not any(e.find("failure") is not None or e.find("error") is not None or e.find("skipped") is not None for e in cases),"failed/skipped tests")
+    new=[name for _,name in names if re.match(r"^[UI]\d\d",name or "")]
+    prefix,count=("U",24) if expected==60 else ("I",36)
+    require({x[:3] for x in new}=={prefix+f"{i:02d}" for i in range(1,count+1)},"missing new test ID")
+    print(f"PC02_JUNIT {len(names)} distinct passing cases, {count} new IDs")
+if __name__=="__main__":
+    mode=sys.argv[1]
+    if mode=="source":source()
+    elif mode=="strict":supply_chain()
+    elif mode=="generated":generated_schema()
+    elif mode=="junit":junit(sys.argv[2],int(sys.argv[3]))
+    else:raise SystemExit("Unknown mode")

@@ -1,0 +1,10 @@
+# PC-02 — Registro de implementação e homologação
+
+Autorização expressa do proprietário: revisão 1 do contexto sxc_YBGC83VM, 36 caminhos, Room v2/14 tabelas, 60 novos cenários, branch isolada, sem novas dependências, serviços pagos, instalação, merge, hospedagem ou Play. Referência congelada PC-01 798fb70319e68d6b3db4849838cbec0f12a265c5568fddf0ca9240d54e34ea32, run 47522388418 all 5 SUCCESS; G08/G10 físicos pendentes e preservados. Baseline documentação aprovada 724b7b2a956b2756b7348fea64ae5b5e18ccb9e57f3bd1a6c625059fa6a8cdd1. 
+- PC02-A/B commit 106d27b0ddc0723bff4136ce95d4e6450624b872099478b4589b16debff8a32c: 12 caminhos, schema/migration, DAO, catálogo, domínio e ledger transacional.
+- PC02-C/D commit 23ab5724a33fc970c6109a199852a3344a67961ef5ff2a76523a7d40057e0a40: 10 caminhos, foto privada, ViewModel, navegação e telas.
+- PC02-E commit 278e76ce756b7b3340b7d4a4cbea245d496872cfad291f79be7e881cdecaacf3: 10 caminhos, 24 JVM +36 instrumentados escritos, preservado teste privado de DB e adaptado para v2; fixture v1 copiada da exportação real, sem dependência nova.
+- CI e verificador: 3 caminhos nesta entrega. Exatamente 35/36 caminhos presentes antes da compilação; schema 2.json exclusivamente exportado pelo Room em CI e revisado antes de commit.
+- Todas as provas ainda pendentes: código escrito não implica compilação, testes ou homologação. Revisar resultado por commit, nenhum falseamento de schema/checksum. Se surgir necessidade de mudar Gradle/lock/metadata, interromper e obter autorização adicional. Auditoria OSV fail-closed e offline real conforme PC-01. Testes novos IDs U01–24/I01–36; total esperado 60 unitários +66 instrumentados por API26/36 =192 execuções. 
+- Pendências explícitas: evidência de performance 5k/50k registros; verificação prática TalkBack, fonte 200%, aparelho físico e aceite. Não declarar 10/10 sem essas provas. Rollback pré-release via revert de branch isolada; após migração v2 não usar downgrade destrutivo, backup/restore PC-06 e instalação somente com autorização.
+- MIT, Harvard, Yale: referências educacionais e PRINTIUM Engineering Excellence Standard v1.0, sem afiliação institucional. 
