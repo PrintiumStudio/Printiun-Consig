@@ -123,7 +123,7 @@ class BackupRepository(private val context:Context,private val db:ConsignDatabas
                     require(actual==marker.before||actual==marker.after){"Uncertain restore; preserve current database"}
                     journal.clear()
                 }
-                context.databaseList().filter{it.matches(Regex("pc06-scratch-[a-f0-9-]{36}\\\\.db"))}.forEach{context.deleteDatabase(it)}
+                context.databaseList().filter{it.matches(Regex("pc06-scratch-[a-f0-9-]{36}[.]db"))}.forEach{context.deleteDatabase(it)}
                 storage.cleanupAll()
                 gate.recovered()
             }

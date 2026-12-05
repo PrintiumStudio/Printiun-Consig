@@ -55,7 +55,7 @@ class BackupStorage(context:Context,private val transport:BackupTransport=SafBac
         require(uri.scheme=="content")
         return try{
             val hash=java.security.MessageDigest.getInstance("SHA-256")
-            val n=requireNotNull(app.contentResolver.openInputStream(uri)).use{input->
+            val n=transport.input(uri).use{input->
                 copy(input,object:OutputStream(){override fun write(b:Int){hash.update(b.toByte())};override fun write(b:ByteArray,off:Int,len:Int){hash.update(b,off,len)}})
             }
             n==file.length()&&BackupRules.hex(hash.digest())==BackupRules.digestFile(file)
@@ -63,8 +63,12 @@ class BackupStorage(context:Context,private val transport:BackupTransport=SafBac
     }
     companion object{
         fun syncDirectory(dir:File){
-            val fd=Os.open(dir.absolutePath,OsConstants.O_RDONLY or OsConstants.O_DIRECTORY,0)
-            try{Os.fsync(fd)}finally{Os.close(fd)}
+            require(dir.isDirectory&&!Files.isSymbolicLink(dir.toPath())&&dir.canonicalFile==dir.absoluteFile)
+            val fd=Os.open(dir.absolutePath,OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW,0)
+            try{
+                require(OsConstants.S_ISDIR(Os.fstat(fd).st_mode))
+                Os.fsync(fd)
+            }finally{Os.close(fd)}
         }
     }
 }
