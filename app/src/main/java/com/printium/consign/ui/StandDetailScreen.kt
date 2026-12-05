@@ -17,7 +17,7 @@ import java.time.LocalDate
     var end by rememberSaveable(s.id){mutableStateOf(LocalDate.now().toString())}
     var reason by rememberSaveable(s.id){mutableStateOf("")}
     LazyColumn(Modifier.fillMaxSize().padding(12.dp)){
-        item{Text(s.normalizedCode,style=MaterialTheme.typography.headlineSmall);Text("Capacidade: "+s.capacity);Text(if(s.active)"Ativo" else "Inativo")
+        item{Text(s.normalizedCode,style=MaterialTheme.typography.headlineSmall);Text("Capacidade: "+s.capacity);Text("Ocupação: "+state.occupied);Text("Vagas: "+(s.capacity-state.occupied));Text(if(s.active)"Ativo" else "Inativo")
             Row{TextButton(edit,enabled=!state.busy){Text("Editar")};TextButton({activate(!s.active)},enabled=!state.busy){Text(if(s.active)"Inativar" else "Reativar")}}
             state.message?.let{Text(it)}
             Text("Estoque por SKU")}
@@ -25,7 +25,7 @@ import java.time.LocalDate
         item{Text("Visitas");OutlinedTextField(start,{start=it},label={Text("Início AAAA-MM-DD")});OutlinedTextField(end,{end=it},label={Text("Fim AAAA-MM-DD")});Button({open(start,end)},enabled=s.active&&!state.busy){Text("Abrir visita")};OutlinedTextField(reason,{reason=it},label={Text("Motivo de cancelamento/recontagem")})}
         items(state.visits.size){i->val v=state.visits[i];Text(v.periodStart+" — "+v.periodEnd+" "+v.status);if(v.status=="OPEN")Row{TextButton({cancel(v,reason)},enabled=!state.busy&&reason.isNotBlank()){Text("Cancelar visita")};TextButton({refresh(v,reason)},enabled=!state.busy&&reason.isNotBlank()){Text("Atualizar contagem")}}}
         item{Text("Movimentações")}
-        items(state.ledger.size){i->val l=state.ledger[i];Text(l.type+" "+l.qty+" — "+l.reason)}
+        items(state.ledger.size){i->val l=state.ledger[i];Text(l.type+" "+l.qty+" — "+l.reason+"\nReferência: "+l.referenceId)}
         item{Row{TextButton(previousPage){Text("Anterior")};TextButton(nextPage,enabled=maxOf(state.ledger.size,state.stock.size,state.visits.size)==100){Text("Próxima")};TextButton(back){Text("Voltar")}}}
     }
 }

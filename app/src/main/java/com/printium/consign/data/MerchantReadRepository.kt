@@ -32,10 +32,13 @@ class MerchantReadRepository(private val db:ConsignDatabase,private val clock:Cl
         DeliveryPreview(option(from),dest,dao.revision(from),dao.revision(to),stock(from,page),
             StandRules.total(dao.balances(to).map{it.qty}),dest.standId?.let{dao.stand(it)?.capacity})
     }
-    suspend fun schedule(page:Int=0):List<ScheduledVisit>{
+    suspend fun occupied(location:String)=StandRules.total(dao.balances(location).map{it.qty})
+    suspend fun sameName(name:String,exceptId:String)=dao.sameMerchantName(name.trim(),exceptId)
+    suspend fun schedule(page:Int=0):List<ScheduledVisit> = db.withTransaction {
         require(page>=0)
-        return dao.activeMerchants(page.toLong()*100).flatMap{m->
-            dao.merchantStands(m.id).filter{it.active}.flatMap{s->MerchantRules.dates(m.visitDay,clock).map{ScheduledVisit(m,s,it)}}
+        dao.scheduleStandIds(page.toLong()*100).flatMap{id->
+            val s=requireNotNull(dao.stand(id));val m=requireNotNull(dao.merchant(s.merchantId))
+            MerchantRules.dates(m.visitDay,clock).map{ScheduledVisit(m,s,it)}
         }.sortedWith(compareBy<ScheduledVisit>{it.date}.thenBy{it.merchant.id}.thenBy{it.stand.id})
     }
 }

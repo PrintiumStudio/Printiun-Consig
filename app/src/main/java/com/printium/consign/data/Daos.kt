@@ -59,6 +59,9 @@ internal interface CoreDao {
     @Query("SELECT * FROM stock_movements WHERE fromLocationId=:id OR toLocationId=:id ORDER BY occurredAt DESC,id DESC LIMIT 100 OFFSET :offset") fun observeStandMovements(id:String,offset:Long):Flow<List<StockMovement>>
     @Query("SELECT * FROM stock_movements WHERE referenceId=:id ORDER BY id LIMIT 100 OFFSET :offset") suspend fun deliveryMovements(id:String,offset:Long):List<StockMovement>
     @Query("SELECT * FROM merchants WHERE active=1 ORDER BY id LIMIT 100 OFFSET :offset") suspend fun activeMerchants(offset:Long):List<Merchant>
+    @Query("SELECT COUNT(*) FROM merchants WHERE name=:name COLLATE NOCASE AND id!=:exceptId") suspend fun sameMerchantName(name:String,exceptId:String):Int
+    @Query("""SELECT s.id FROM stands s JOIN merchants m ON s.merchantId=m.id WHERE s.active=1 AND m.active=1
+        ORDER BY m.visitDay,m.name COLLATE NOCASE,s.normalizedCode,s.id LIMIT 100 OFFSET :offset""") suspend fun scheduleStandIds(offset:Long):List<String>
     @Insert suspend fun insertMerchant(value: Merchant)
     @Query("SELECT * FROM merchants WHERE id=:id") suspend fun merchant(id: String): Merchant?
     @Update suspend fun updateMerchant(value: Merchant)
