@@ -1,0 +1,28 @@
+name: PC-07 Definitive signing — authorization gate
+on:
+  workflow_dispatch:
+    inputs:
+      approved_commit:
+        description: "Exact reviewed 64-character commit"
+        required: true
+        type: string
+      successful_run:
+        description: "Verified PC07 CI run ID"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight-only:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Stop before credentials or distribution
+        env:
+          APPROVED_COMMIT: ${{ inputs.approved_commit }}
+          SUCCESSFUL_RUN: ${{ inputs.successful_run }}
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{64}$ && "$SUCCESSFUL_RUN" =~ ^[0-9]+$ ]]
+          echo "Definitive signing, protected environment and key custody require separate owner authorization. No signing or publishing performed."
+          exit 1
