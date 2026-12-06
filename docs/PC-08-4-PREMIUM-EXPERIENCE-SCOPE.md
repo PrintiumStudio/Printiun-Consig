@@ -94,3 +94,7 @@ Proprietário autorizou revisão 1, 48 caminhos, e pediu avançar até onde poss
 
 ## Implementação rc.3 — 06/12/2026
 Código entregue para validação no escopo autorizado: Home em Compose, tokens compartilhados, ícones Canvas, 10 módulos, quatro KPIs com filtro real de sete dias, barra inferior responsiva, filtros de dashboard, atalhos operacionais e restauração segura. Telas internas receberam títulos/semântica, espaçamento e tema compartilhado; ainda requerem inspeção visual comparativa e eventual refinamento. Gradle somente versão rc.3/code4. 20 cenários instrumentados e 8 contratos Python adicionados; CI isolado com artefato unsigned e upgrade de rc.2. Meta 861 execuções não é resultado. Evidências pendentes de execução; não instalar, publicar, assinar em CI, merge ou deploy.
+
+
+## Correção PC08.4.1 — Lint API26 (2026-12-06)
+Run 47646150095, job 146071441841, lintDebug falhou por NewApi: android:windowLightNavigationBar exige API27 e minSdk é 26. Removido apenas o atributo XML incompatível de values/themes.xml; o controle em runtime da barra de navegação permanece via WindowInsetsControllerCompat já existente. Preservar minSdk26, target36, splash, tema, 48 paths autorizados, todos os testes e lint sem supressões. Sem alteração de dependência, schema, manifesto, assinatura, merge ou deployment. Novo CI necessário; nenhuma aprovação 861/861 antecipada.

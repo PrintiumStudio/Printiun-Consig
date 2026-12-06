@@ -2,7 +2,6 @@
     <style name="Theme.PrintiumConsign" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
     </style>
     <style name="Theme.PrintiumConsign.Starting" parent="Theme.PrintiumConsign">
         <item name="android:windowBackground">@drawable/consignium_splash</item>
