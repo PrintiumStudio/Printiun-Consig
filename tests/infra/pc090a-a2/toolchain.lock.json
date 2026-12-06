@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "PREFLIGHT_BLOCKED_NOT_RUNTIME_LOCK",
+  "status": "SECOND_PREFLIGHT_CANDIDATES_NOT_RUNTIME_LOCK",
   "base_commit": "a50eda01513db5dcfb35f2998558c505ed05c87d9831b21aa41714305db85e00",
   "runner": "ubuntu-24.04",
   "platform": "linux/amd64",
@@ -33,7 +33,7 @@
     "cache": false,
     "production": false
   },
-  "note": "Official manifest and scanner release asset digest recorded; actual pull, signed APT resolution, full transitive inventory and SBOM must be verified by preflight. No runtime dependency approval implied.",
+  "note": "Second authorized preflight: exact PGDG server/client candidate, restricted Signed-By and package origin policy. Prior observed failure retained. Not an approved runtime lock.",
   "observed": {
     "run": 47709813479,
     "job": 146272612933,
@@ -53,5 +53,26 @@
     "blocked_exit_code": 42,
     "reason": "Ubuntu signed indexes still provide PostgreSQL 18.6; no proven equivalent vendor backport. No package installation, scanner execution, SBOM, complete dependency inventory or 36-case lab run.",
     "cleanup": "success"
+  },
+  "pgdg": {
+    "uri": "https://apt.postgresql.org/pub/repos/apt",
+    "suite": "resolute-pgdg",
+    "component": "main",
+    "architecture": "amd64",
+    "key_url": "https://www.postgresql.org/media/keys/ACCC4CF8.asc",
+    "fingerprint": "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8",
+    "reference": "https://www.postgresql.org/download/linux/ubuntu/",
+    "package_version": "18.7-1.pgdg26.04+5",
+    "allow_packages": [
+      "postgresql-18",
+      "postgresql-client-18",
+      "postgresql-common",
+      "postgresql-client-common",
+      "libpq5",
+      "pgdg-keyring"
+    ],
+    "default_priority": -1,
+    "allowed_priority": 700,
+    "scope": "ephemeral runner container only"
   }
 }
