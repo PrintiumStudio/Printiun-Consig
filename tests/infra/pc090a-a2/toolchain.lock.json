@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "status": "PREFLIGHT_CANDIDATES_NOT_APPROVED_RUNTIME_LOCK",
+  "base_commit": "a50eda01513db5dcfb35f2998558c505ed05c87d9831b21aa41714305db85e00",
+  "runner": "ubuntu-24.04",
+  "platform": "linux/amd64",
+  "image": "docker.io/library/ubuntu@sha256:59ece4bf6b7ecc5850550e13c2703fd252715fa4b0108bddb402651f68274c4c",
+  "postgres_minimum": "18.7",
+  "php_series": "8.5",
+  "packages": [
+    "postgresql-18",
+    "postgresql-client-18",
+    "php8.5-cli",
+    "php8.5-fpm",
+    "php8.5-pgsql",
+    "ca-certificates"
+  ],
+  "scanner": {
+    "name": "trivy",
+    "version": "0.77.0",
+    "url": "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz",
+    "sha256": "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6",
+    "release_metadata": "https://api.github.com/repos/aquasecurity/trivy/releases/tags/v0.77.0"
+  },
+  "policy": {
+    "max_db_age_hours": 72,
+    "block_severities": [
+      "HIGH",
+      "CRITICAL"
+    ],
+    "allow_vendor_backport_only_after_review": true,
+    "upload_artifacts": false,
+    "cache": false,
+    "production": false
+  },
+  "note": "Official manifest and scanner release asset digest recorded; actual pull, signed APT resolution, full transitive inventory and SBOM must be verified by preflight. No runtime dependency approval implied."
+}
