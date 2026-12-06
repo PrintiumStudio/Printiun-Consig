@@ -1,31 +1,32 @@
 package com.printium.consign.ui
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 val ConsigniumForest=Color(0xff073c2b)
 val ConsigniumGold=Color(0xffe9c45c)
+val PremiumDeep=Color(0xff032c20)
+val PremiumForest=Color(0xff064731)
+val PremiumGreen=Color(0xff16844f)
+val PremiumGold=Color(0xffd4af37)
+val PremiumChampagne=Color(0xffffe39b)
+val PremiumIvory=Color(0xfff5f8f2)
 
 @Composable fun PrintiumTheme(content:@Composable ()->Unit){
-    val dark=isSystemInDarkTheme()
-    val colors=if(dark)darkColorScheme(
-        primary=ConsigniumGold,onPrimary=Color(0xff173327),
-        primaryContainer=Color(0xff18543c),onPrimaryContainer=Color(0xfff3fff7),
-        secondary=Color(0xff9ed7b5),onSecondary=Color(0xff113c28),
-        background=Color(0xff101c17),onBackground=Color(0xffe6f2e9),
-        surface=Color(0xff15251d),onSurface=Color(0xffe6f2e9)
-    )else lightColorScheme(
-        primary=Color(0xff176044),onPrimary=Color.White,
-        primaryContainer=Color(0xffdbf2e4),onPrimaryContainer=ConsigniumForest,
-        secondary=Color(0xff765600),onSecondary=Color.White,
-        secondaryContainer=Color(0xffffe6a1),onSecondaryContainer=Color(0xff392900),
-        background=Color(0xfff7faf7),onBackground=Color(0xff17251d),
-        surface=Color(0xfff7faf7),onSurface=Color(0xff17251d)
-    )
-    MaterialTheme(colorScheme=colors){
+    val colors=lightColorScheme(primary=PremiumForest,onPrimary=Color.White,
+        primaryContainer=Color(0xffd9eee1),onPrimaryContainer=PremiumDeep,
+        secondary=Color(0xff735600),onSecondary=Color.White,
+        secondaryContainer=Color(0xffffe9b6),onSecondaryContainer=Color(0xff362800),
+        background=PremiumIvory,onBackground=PremiumDeep,surface=PremiumIvory,onSurface=PremiumDeep,
+        surfaceVariant=Color(0xffe3ece5),onSurfaceVariant=Color(0xff334d40),
+        outline=Color(0xff62776c),error=Color(0xffa42124),onError=Color.White)
+    MaterialTheme(colorScheme=colors,shapes=Shapes(
+        extraSmall=RoundedCornerShape(8.dp),small=RoundedCornerShape(12.dp),
+        medium=RoundedCornerShape(16.dp),large=RoundedCornerShape(20.dp),extraLarge=RoundedCornerShape(24.dp))){
         Surface(Modifier.fillMaxSize(),color=colors.background,content=content)
     }
 }
