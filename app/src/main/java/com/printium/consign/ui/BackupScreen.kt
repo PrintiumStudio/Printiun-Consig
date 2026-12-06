@@ -20,9 +20,9 @@ import com.printium.consign.domain.*
     if(confirm!=null&&setConfirm!=null)OutlinedTextField(confirm,setConfirm,label={Text("Confirmar senha")},enabled=enabled,singleLine=true,visualTransformation=if(show)VisualTransformation.None else PasswordVisualTransformation(),modifier=Modifier.testTag("backup-confirm-password"))
     Row{Checkbox(show,{show=it});Text("Mostrar senha")}
 }
-@Composable fun BackupScreen(s:BackupState,export:(Uri,CharArray)->Unit,verify:(Uri,CharArray)->Unit,inspect:(Uri,CharArray)->Unit,back:()->Unit){
+@Composable fun BackupScreen(s:BackupState,export:(Uri,CharArray)->Unit,verify:(Uri,CharArray)->Unit,inspect:(Uri,CharArray)->Unit,back:()->Unit,initialAction:String="EXPORT"){
     var password by remember{mutableStateOf("")};var confirm by remember{mutableStateOf("")}
-    var action by remember{mutableStateOf("EXPORT")}
+    var action by remember{mutableStateOf(if(initialAction=="RESTORE")"RESTORE" else "EXPORT")}
     var selected by remember{mutableStateOf<Uri?>(null)}
     val create=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){u->
         if(u!=null&&password==confirm&&password.length in 12..128){val p=password.toCharArray();password="";confirm="";export(u,p)}

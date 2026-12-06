@@ -9,7 +9,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.printium.consign.domain.*
 
-@Composable fun DashboardScreen(s:DashboardState,apply:(ReportFilter)->Unit,preset:(Int,Boolean)->Unit,reports:()->Unit,backup:()->Unit){
+@Composable fun DashboardScreen(s:DashboardState,apply:(ReportFilter)->Unit,preset:(Int,Boolean)->Unit,reports:()->Unit,backup:()->Unit,filtersInitiallyExpanded:Boolean=true){
+    var filtersExpanded by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf(filtersInitiallyExpanded)}
     val f=s.filter
     var start by remember(f){mutableStateOf(f?.window?.start.orEmpty())}
     var end by remember(f){mutableStateOf(f?.window?.end.orEmpty())}
@@ -26,6 +27,8 @@ import com.printium.consign.domain.*
                 }
             }
             Row{Button(reports){Text("Relatórios")};Spacer(Modifier.width(8.dp));Button(backup){Text("Backup")}}
+            TextButton({filtersExpanded=!filtersExpanded},modifier=Modifier.testTag("dashboard-filters")){Text(if(filtersExpanded)"Ocultar filtros" else "Filtros avançados")}
+            if(filtersExpanded){
             Row{listOf(7,28,56,84).forEach{days->TextButton({preset(days,today)}){Text("${days}d")}}}
             Row{Checkbox(today,{today=it});Text("Incluir hoje (parcial)")}
             OutlinedTextField(start,{start=it},label={Text("Início AAAA-MM-DD")})
@@ -33,6 +36,7 @@ import com.printium.consign.domain.*
             OutlinedTextField(merchant,{merchant=it},label={Text("ID comércio (opcional)")})
             OutlinedTextField(stand,{stand=it},label={Text("ID expositor (opcional)")})
             Button({apply(ReportFilter(PlanningWindow(start,end),merchant,stand))},enabled=!s.loading,modifier=Modifier.testTag("dashboard-apply")){Text("Aplicar filtros")}
+            }
             s.message?.let{Text(it)};if(s.loading)CircularProgressIndicator()
         }
         if(d!=null){

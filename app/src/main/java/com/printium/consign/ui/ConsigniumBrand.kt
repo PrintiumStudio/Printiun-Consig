@@ -13,9 +13,9 @@ import androidx.compose.ui.unit.dp
 import com.printium.consign.R
 
 @Composable fun ConsigniumBrandHeader(){
-    Surface(color=ConsigniumForest,contentColor=Color.White,modifier=Modifier.fillMaxWidth()){
-        Row(Modifier.padding(horizontal=12.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            Image(painterResource(R.drawable.consignium_logo),contentDescription=null,modifier=Modifier.size(48.dp))
+    Surface(color=PremiumDeep,contentColor=Color.White,modifier=Modifier.fillMaxWidth()){
+        Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Image(painterResource(R.drawable.consignium_logo),contentDescription=null,modifier=Modifier.size(56.dp))
             Text(stringResource(R.string.app_name),style=MaterialTheme.typography.titleLarge)
         }
     }

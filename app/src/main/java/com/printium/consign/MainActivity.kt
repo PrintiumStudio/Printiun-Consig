@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
                     return@PrintiumTheme
                 }
                 val dashboard:DashboardViewModel=viewModel(factory=factory)
+                val homeDashboard:DashboardViewModel=viewModel(key="premium-home",factory=factory)
+                val hs by homeDashboard.state.collectAsStateWithLifecycle()
                 val backup:BackupViewModel=viewModel(factory=factory)
                 val ds by dashboard.state.collectAsStateWithLifecycle()
                 val bs by backup.state.collectAsStateWithLifecycle()
@@ -65,6 +67,8 @@ class MainActivity : ComponentActivity() {
                 val os by operations.state.collectAsStateWithLifecycle()
                 val state by model.state.collectAsStateWithLifecycle()
                 var route by rememberSaveable{mutableStateOf("home")}
+                var backupInitial by rememberSaveable{mutableStateOf("EXPORT")}
+                LaunchedEffect(route){if(route=="home")homeDashboard.preset(7,false)}
                 var tab by rememberSaveable{mutableStateOf("catalog")}
                 var selected by rememberSaveable{mutableStateOf<String?>(null)}
                 var merchantId by rememberSaveable{mutableStateOf("")}
@@ -99,20 +103,25 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(bs.recoveryRequired){if(bs.recoveryRequired&&!bs.busy){route="home";selected=null;merchantId="";standId="";planningStand="";financeVisit="";viewModelStore.clear();startup=false}}
                 DisposableEffect(route){if(route in setOf("backup","restoreReview"))window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}}
                 BackHandler(route!="home"){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){if(route=="restoreReview")backup.discard{route="backup"}else back()}}
-                Column(Modifier.fillMaxSize().safeDrawingPadding()){
-                    if(route !in setOf("backup","restoreReview")){
-                    PrintiumNavigation(route,!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired,listOf(
-                        "Início" to {dashboard.load();route="home"},
-                        "Catálogo" to {tab="catalog";route=tab},
-                        "Estoque" to {tab="inventory";route=tab},
-                        "Planejar" to {planningHome()},
-                        "Comércios" to {merchants()},
-                        "Entregas" to {operations.deliveryOptions();route="delivery"},
-                        "Acertos" to {financeList()},
-                        "Agenda" to {page=0;operations.schedule();route="agenda"},
-                        "Relatórios" to {route="reports"}
-                    ))
+                val navigationEnabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired
+                fun navigate(destination:String){
+                    if(!navigationEnabled)return
+                    when(destination){
+                        "home"->route="home"
+                        "catalog","inventory"->{tab=destination;route=tab}
+                        "merchants"->merchants()
+                        "finance","sales"->financeList()
+                        "planning"->planningHome()
+                        "delivery"->{operations.deliveryOptions();route="delivery"}
+                        "agenda"->{page=0;operations.schedule();route="agenda"}
+                        "dashboard"->{dashboard.load();route="dashboard"}
+                        "backup","restore"->{backupInitial=if(destination=="restore")"RESTORE" else "EXPORT";route="backup"}
+                        "reports","settings"->route=destination
                     }
+                }
+                val roots=setOf("home","catalog","inventory","merchants","finance","planning","delivery","agenda","reports","dashboard","settings")
+                Column(Modifier.fillMaxSize().safeDrawingPadding()){
+                    if(route!="home"&&route !in setOf("backup","restoreReview"))ConsigniumBrandHeader()
                     Box(Modifier.weight(1f)){
                         when(route){
                             "planning"->PlanningHomeScreen(ps,{planning.rank();route="ranking"},::planningSelect,{planning.productionProducts();route="production"},{planning.history();route="planHistory"},planning::home,planning::discard,{route="home"})
@@ -137,10 +146,12 @@ class MainActivity : ComponentActivity() {
                             "standEdit"->os.stand?.let{s->val frozen=rememberSaveable(s.id,saver=listSaver<Stand,Any>(save={listOf(it.id,it.merchantId,it.normalizedCode,it.capacity,it.installedDate,it.active)},restore={Stand(it[0] as String,it[1] as String,it[2] as String,it[3] as Long,it[4] as String,it[5] as Boolean)})){s};StandEditorScreen(frozen,os.busy,os.message,{d->operations.saveStand(frozen.merchantId,frozen,d){stand(frozen.id)}},{stand(frozen.id)})}?:CircularProgressIndicator()
                             "delivery"->DeliveryScreen(os,{a,b->operations.preview(a,b)},{p,l,r->operations.deliver(p,l,r){route="home"}},{route="home"},operations::deliveryOptions,operations::preview)
                             "agenda"->VisitScheduleScreen(os,::stand,{route="home"},{page++;operations.schedule(page)},{page=maxOf(0,page-1);operations.schedule(page)})
-                            "home"->DashboardScreen(ds,{dashboard.load(it)},dashboard::preset,{route="reports"},{if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy)route="backup"})
+                            "home"->PremiumHomeScreen(premiumHomeModel(hs),navigationEnabled,::navigate,{homeDashboard.preset(7,false)})
+                            "dashboard"->DashboardScreen(ds,{dashboard.load(it)},dashboard::preset,{navigate("reports")},{navigate("backup")},false)
+                            "settings"->PremiumSettingsScreen(navigationEnabled,::navigate)
                             "reports"->ReportsScreen(ds,{k,f,p->dashboard.report(k,f,p){route="reportPreview"}},{route="home"})
                             "reportPreview"->ds.report?.let{r->ReportPreviewScreen(r,ds.busy,ds.message,{u,f->dashboard.export(r,u,f)},{route="reports"})}?:Text("Gere uma nova prévia.")
-                            "backup"->BackupScreen(bs,backup::export,backup::verify,{u,p->backup.inspect(u,p){route="restoreReview"}},{dashboard.load();route="home"})
+                            "backup"->BackupScreen(bs,backup::export,backup::verify,{u,p->backup.inspect(u,p){route="restoreReview"}},{dashboard.load();route="home"},backupInitial)
                             "restoreReview"->RestoreReviewScreen(bs,backup::safety,{phrase->backup.restore(phrase){
                                 route="home";selected=null;merchantId="";standId="";planningStand="";financeVisit="";viewModelStore.clear();recreate()
                             }},{backup.discard{route="backup"}})
@@ -156,6 +167,7 @@ class MainActivity : ComponentActivity() {
                             "stock"->state.product?.let{p->InventoryScreen(p,state.balances.firstOrNull{it.locationId==CoreRepository.CENTRAL}?.qty?:0,state.busy,state.message,{model.produce(p,it)},{a,b,c->model.reconcile(p,a,b,c)},{back()})}?:CircularProgressIndicator()
                         }
                     }
+                    if(route in roots)PremiumBottomNavigation(route,navigationEnabled,::navigate)
                 }
             }
         }

@@ -88,3 +88,6 @@ Matriz de aceite, todos PENDENTES para PC084:
 9. Segurança: backup/restauração com fotos e negativa, FLAG_SECURE, verificação de chave/candidato.
 10. UX/instalação: mockup aprovado e todos os módulos, acessibilidade, dispositivo S26, upgrade rc.2->rc.3 com mesma chave e preservação dos dados, aceite explícito.
 Subetapas após autorização: A tokens e componentes; B Home/nav/KPIs; C telas operacionais; D segurança/testes/CI; E assinatura/aceite físico após autorização separada. Registrar checklist exato de diffs, resultados e pendências. PC09 somente após PC084/PC083 aceite, revisão de segurança e autorização. Nenhum desenvolvimento, teste novo executado, merge, deploy, VPS, Google Play, dependências, servidor ou assinatura nesta fase.
+
+## Registro de implementação parcial — 06/12/2026
+Proprietário autorizou revisão 1, 48 caminhos, e pediu avançar até onde possível. Checkpoints: tokens, componentes, ícones locais, Home, mapeamento KPI, navegação inferior, hub de configurações, filtros recolhíveis, entrada de restauração e integração MainActivity. Ainda não compilado: revisar layout, barras do sistema, estados, testes e integração de navegação; polimento individual das telas, versionamento rc.3 e CI 861 pendentes. Não é homologação nem APK de instalação. Não publicar, instalar, merge ou deploy.
