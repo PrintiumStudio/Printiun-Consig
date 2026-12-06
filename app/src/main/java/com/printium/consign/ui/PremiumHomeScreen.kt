@@ -26,7 +26,7 @@ import com.printium.consign.R
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PremiumDeep,PremiumForest,PremiumDeep)))){
         val scale=LocalDensity.current.fontScale
         val twoColumns=maxWidth>=340.dp&&scale<=1.35f
-        val kpiColumns=if(maxWidth>=430.dp&&scale<=1.1f)4 else if(maxWidth>=300.dp&&scale<=1.5f)2 else 1
+        val kpiColumns=if(maxWidth>=392.dp&&scale<=1.1f)4 else if(maxWidth>=300.dp&&scale<=1.5f)2 else 1
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("premium-home"),horizontalAlignment=Alignment.CenterHorizontally){
             PremiumRibbon()
             if(twoColumns){
@@ -39,7 +39,7 @@ import com.printium.consign.R
                 Text("Consignium",fontSize=30.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
             }
             Box(Modifier.padding(vertical=6.dp).width(100.dp).height(2.dp).background(PremiumGold))
-            Text("Painel Principal",Modifier.semantics{heading()},fontSize=26.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
+            Text(androidx.compose.ui.res.stringResource(R.string.premium_home_title),Modifier.semantics{heading()},fontSize=26.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
             Text("Gestão inteligente de consignados",Modifier.padding(horizontal=16.dp),color=PremiumIvory,fontSize=14.sp,textAlign=TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).border(1.dp,PremiumGold,RoundedCornerShape(18.dp)).padding(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){

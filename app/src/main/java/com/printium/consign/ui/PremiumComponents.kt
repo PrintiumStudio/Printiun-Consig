@@ -53,5 +53,5 @@ val premiumTabs=listOf(PremiumDestination("home","Início","home"),PremiumDestin
     }
 }
 @Composable fun PremiumSectionTitle(title:String,modifier:Modifier=Modifier){
-    Text(title,modifier.semantics{heading()},style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.SemiBold)
+    Text(title,modifier.semantics{heading()},style=MaterialTheme.typography.headlineSmall,color=LocalContentColor.current,fontWeight=FontWeight.SemiBold)
 }

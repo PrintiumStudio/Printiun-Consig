@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 @Composable fun PremiumSettingsScreen(enabled:Boolean,navigate:(String)->Unit){
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        PremiumSectionTitle("Configurações")
+        PremiumSectionTitle(androidx.compose.ui.res.stringResource(com.printium.consign.R.string.premium_settings_title))
         Text("Consignium · Gestão local")
         Text("Seus dados permanecem neste dispositivo. Não há conta ou sincronização obrigatória.")
         listOf(PremiumDestination("delivery","Entregas","delivery"),PremiumDestination("agenda","Agenda","agenda"),
