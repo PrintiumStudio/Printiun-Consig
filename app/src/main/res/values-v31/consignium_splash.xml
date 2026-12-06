@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.PrintiumConsign.Starting" parent="Theme.PrintiumConsign">
+        <item name="android:windowSplashScreenBackground">@color/consignium_forest</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/consignium_launcher</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@color/consignium_forest</item>
+    </style>
+</resources>

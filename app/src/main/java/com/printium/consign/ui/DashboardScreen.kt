@@ -19,7 +19,12 @@ import com.printium.consign.domain.*
     val d=s.dashboard
     LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("dashboard-list")){
         item{
-            Text("PRINTIUM CONSIGN",style=MaterialTheme.typography.headlineSmall);Text("Painel executivo")
+            Surface(color=ConsigniumForest,contentColor=androidx.compose.ui.graphics.Color.White,shape=MaterialTheme.shapes.large,modifier=Modifier.fillMaxWidth()){
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text("Painel executivo",style=MaterialTheme.typography.headlineSmall)
+                    Text(androidx.compose.ui.res.stringResource(com.printium.consign.R.string.brand_subtitle),color=ConsigniumGold,style=MaterialTheme.typography.bodyMedium)
+                }
+            }
             Row{Button(reports){Text("Relatórios")};Spacer(Modifier.width(8.dp));Button(backup){Text("Backup")}}
             Row{listOf(7,28,56,84).forEach{days->TextButton({preset(days,today)}){Text("${days}d")}}}
             Row{Checkbox(today,{today=it});Text("Incluir hoje (parcial)")}

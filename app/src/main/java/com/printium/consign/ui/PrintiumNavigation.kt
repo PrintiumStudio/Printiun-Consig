@@ -9,7 +9,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 @Composable fun PrintiumNavigation(route:String,enabled:Boolean,actions:List<Pair<String,()->Unit>>){
     Column(Modifier.fillMaxWidth()){
-        Text("PRINTIUM 3D CONSIGN",style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=12.dp,vertical=4.dp))
+        ConsigniumBrandHeader()
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
             actions.forEach{(label,action)->TextButton(action,enabled=enabled,modifier=Modifier.heightIn(min=48.dp).testTag("nav-"+label)){Text(label)}}
         }

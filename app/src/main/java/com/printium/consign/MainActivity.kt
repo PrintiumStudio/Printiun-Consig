@@ -23,6 +23,7 @@ import com.printium.consign.data.CoreRepository
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
+        setTheme(R.style.Theme_PrintiumConsign)
         super.onCreate(savedInstanceState);enableEdgeToEdge()
         val app=application as ConsignApplication
         val factory=object:ViewModelProvider.Factory {
@@ -47,7 +48,7 @@ class MainActivity : ComponentActivity() {
                     if(startup==false){
                         DisposableEffect(Unit){window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}}
                         RecoveryScreen(app.backup){startup=null;startupAttempt++}
-                    }else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)){Text("Verificando recuperação...")}
+                    }else ConsigniumStartup()
                     return@PrintiumTheme
                 }
                 val dashboard:DashboardViewModel=viewModel(factory=factory)
