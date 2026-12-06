@@ -1,0 +1,144 @@
+name: PC-09.0A A2 Preflight Security Gate
+on:
+  push:
+    branches: [feature/pc-09-0a-a2-disposable-lab]
+    paths:
+      - '.github/workflows/pc-090a-a2-quality-gate.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pc090a-a2-preflight
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'PrintiumStudio/Printiun-Consig' && github.event_name == 'push' && github.ref == 'refs/heads/feature/pc-09-0a-a2-disposable-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify public repo and exact isolated source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          curl --fail --silent --show-error --max-time 30 "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -e '.private == false and .visibility == "public"' >/dev/null
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+          base=a50eda01513db5dcfb35f2998558c505ed05c87d9831b21aa41714305db85e00
+          diff -u <(printf 'A\t.github/workflows/pc-090a-a2-quality-gate.yml\nA\ttests/infra/pc090a-a2/toolchain.lock.json\n') <(git diff --name-status "$base" HEAD | sort)
+          echo "PREFLIGHT_SCOPE_OK commit=$GITHUB_SHA run=$GITHUB_RUN_ID"
+      - name: Resolve signed package indexes and inspect immutable image
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock=tests/infra/pc090a-a2/toolchain.lock.json
+          base=$(jq -er .image "$lock")
+          docker pull --platform linux/amd64 "$base"
+          docker image inspect "$base" --format '{{json .RepoDigests}} {{.Architecture}} {{.Os}} {{.Id}}'
+          docker image inspect "$base" | jq -e '.[0].Architecture == "amd64" and .[0].Os == "linux"' >/dev/null
+          docker image inspect "$base" | jq -e --arg d "${base#*@}" '.[0].RepoDigests | any(endswith("@" + $d))' >/dev/null
+          name="pc090a-preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "LAB_NAME=$name" >> "$GITHUB_ENV"
+          echo "LAB_BASE=$base" >> "$GITHUB_ENV"
+          docker run --name "$name" --label "pc090a.run=$GITHUB_RUN_ID" --platform linux/amd64 --memory 1536m --pids-limit 256 --security-opt no-new-privileges --entrypoint /bin/bash "$base" -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any update
+            cat /etc/os-release
+            apt-cache policy postgresql-18 postgresql-client-18 php8.5-cli php8.5-fpm php8.5-pgsql ca-certificates
+            packages=(postgresql-18 postgresql-client-18 php8.5-cli php8.5-fpm php8.5-pgsql ca-certificates)
+            pins=()
+            for p in "${packages[@]}"; do
+              v=$(apt-cache policy "$p" | awk "/Candidate:/ {print \$2; exit}")
+              test -n "$v" && test "$v" != "(none)"
+              echo "PREFLIGHT_CANDIDATE $p=$v"
+              pins+=("$p=$v")
+            done
+            pg=${pins[0]#*=}
+            upstream=${pg#*:}; upstream=${upstream%%-*}
+            if ! dpkg --compare-versions "$upstream" ge 18.7 || ! [[ "$upstream" =~ ^18[.] ]]; then
+              echo "PREFLIGHT_BLOCKED_PG=$pg; vendor backport disposition requires review"
+              exit 42
+            fi
+            printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
+            chmod 755 /usr/sbin/policy-rc.d
+            apt-get -s --no-install-recommends install "${pins[@]}"
+            apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install "${pins[@]}"
+            /usr/lib/postgresql/18/bin/postgres --version
+            php8.5 -v
+            php8.5 -r "\$d=PDO::getAvailableDrivers(); if (PHP_MAJOR_VERSION!==8 || PHP_MINOR_VERSION!==5 || !in_array(\"pgsql\",\$d,true) || !extension_loaded(\"openssl\")) exit(1); echo \"PDO_PGSQL_OPENSSL_OK\\n\";"
+            php-fpm8.5 -v
+            php-fpm8.5 -i | grep -E "^(PDO drivers|PDO Driver for PostgreSQL|OpenSSL support)"
+            echo "PREFLIGHT_PACKAGE_INVENTORY_BEGIN"
+            dpkg-query -W -f="\${binary:Package}\t\${Version}\n" | sort
+            echo "PREFLIGHT_PACKAGE_INVENTORY_END"
+            apt-get clean
+            rm -rf /var/lib/apt/lists/*
+          ' || {
+            rc=$?
+            echo "PREFLIGHT_RESOLUTION_EXIT=$rc"
+            exit "$rc"
+          }
+          docker commit "$name" "pc090a-preflight:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null
+          echo "LAB_IMAGE=pc090a-preflight:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          docker image inspect "pc090a-preflight:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --format 'PREFLIGHT_IMAGE_ID={{.Id}}'
+      - name: Verify free scanner, scan image and generate ephemeral SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock=tests/infra/pc090a-a2/toolchain.lock.json
+          scratch=$(mktemp -d "$RUNNER_TEMP/pc090a-scan.XXXXXX")
+          echo "LAB_SCRATCH=$scratch" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --location --max-time 180 "$(jq -er .scanner.url "$lock")" -o "$scratch/trivy.tar.gz"
+          printf '%s  %s\n' "$(jq -er .scanner.sha256 "$lock")" "$scratch/trivy.tar.gz" | sha256sum -c -
+          tar -xzf "$scratch/trivy.tar.gz" -C "$scratch" trivy
+          "$scratch/trivy" --version
+          export TRIVY_CACHE_DIR="$scratch/cache"
+          "$scratch/trivy" image --image-src docker --scanners vuln --format json --output "$scratch/scan.json" --timeout 8m "$LAB_IMAGE"
+          "$scratch/trivy" image --image-src docker --format cyclonedx --output "$scratch/sbom.json" --timeout 5m "$LAB_IMAGE"
+          python3 - "$scratch" <<'PY'
+          import datetime as dt, hashlib, json, pathlib, sys
+          p=pathlib.Path(sys.argv[1])
+          meta=json.loads((p/'cache/db/metadata.json').read_text())
+          updated=dt.datetime.fromisoformat(meta['UpdatedAt'].replace('Z','+00:00'))
+          age=(dt.datetime.now(dt.timezone.utc)-updated).total_seconds()/3600
+          print(f"PREFLIGHT_SCANNER_DB_AGE_HOURS={age:.2f}")
+          assert -1 <= age <= 72, 'stale or invalid scanner DB'
+          scan=json.loads((p/'scan.json').read_text())
+          os=scan.get('Metadata',{}).get('OS',{})
+          print('PREFLIGHT_SCAN_OS='+json.dumps(os,sort_keys=True))
+          assert os.get('Family')=='ubuntu' and str(os.get('Name','')).startswith('26.04'), 'scanner OS coverage not proved'
+          results=scan.get('Results',[])
+          assert any(r.get('Class')=='os-pkgs' for r in results), 'missing OS package scan'
+          sbom=json.loads((p/'sbom.json').read_text())
+          components=sbom.get('components',[])
+          assert sbom.get('bomFormat')=='CycloneDX' and components, 'missing SBOM inventory'
+          names={c.get('name') for c in components}
+          assert {'postgresql-18','php8.5-cli','php8.5-fpm','php8.5-pgsql'}.issubset(names), 'missing required SBOM packages'
+          print('PREFLIGHT_SBOM_COMPONENTS='+str(len(components)))
+          print('PREFLIGHT_SBOM_SHA256='+hashlib.sha256((p/'sbom.json').read_bytes()).hexdigest())
+          findings=[v for r in results for v in (r.get('Vulnerabilities') or [])]
+          blocked=[v for v in findings if v.get('Severity') in ('HIGH','CRITICAL')]
+          print('PREFLIGHT_VULN_COUNTS='+json.dumps({s:sum(v.get('Severity')==s for v in findings) for s in ('UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL')},sort_keys=True))
+          for v in blocked[:100]:
+              print('PREFLIGHT_BLOCKED_FINDING='+json.dumps({k:v.get(k) for k in ('VulnerabilityID','PkgName','InstalledVersion','FixedVersion','Severity')},sort_keys=True))
+          assert not blocked, 'unresolved high/critical findings'
+          print('PREFLIGHT_SECURITY_OK; independent review and final dependency lock still required')
+          PY
+      - name: Remove only preflight resources
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${LAB_NAME:-}" ]]; then
+            if docker container inspect "$LAB_NAME" >/dev/null 2>&1; then
+              test "$(docker inspect -f '{{index .Config.Labels "pc090a.run"}}' "$LAB_NAME")" = "$GITHUB_RUN_ID"
+              docker rm -f "$LAB_NAME"
+            fi
+          fi
+          if [[ -n "${LAB_IMAGE:-}" ]]; then docker image rm "$LAB_IMAGE"; fi
+          if [[ -n "${LAB_SCRATCH:-}" && "$LAB_SCRATCH" == "$RUNNER_TEMP"/pc090a-scan.* ]]; then rm -rf -- "$LAB_SCRATCH"; fi
+          echo 'PREFLIGHT_CLEANUP_OK'
