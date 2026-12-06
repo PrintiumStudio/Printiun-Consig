@@ -21,12 +21,12 @@ fun ProductDetailScreen(state:CatalogState,photos:PhotoStore,edit:()->Unit,back:
     var confirmation by remember{mutableStateOf(false)}
     val p=state.product
     val bitmap by produceState<Bitmap?>(null,state.photo){value=state.photo?.let{photos.verifiedBitmap(it)}}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         OutlinedButton(back){Text("Voltar")}
         if(state.detailLoading)CircularProgressIndicator()
         state.detailError?.let{Text(it)}
         if(p!=null){
-            Text(p.name,style=MaterialTheme.typography.headlineSmall);Text(p.skuNormalized+" · "+p.category+" · "+p.variant)
+            PremiumSectionTitle(p.name);Text(p.skuNormalized+" · "+p.category+" · "+p.variant)
             bitmap?.let{Image(it.asImageBitmap(),"Foto do produto",modifier=Modifier.fillMaxWidth().height(180.dp))}?:Text(if(p.photoId==null)"Sem foto" else "Foto indisponível")
             Text("Preço: "+usd(p.priceCents));Text("Custo: "+(p.costCents?.let(::usd)?:"Não informado"))
             p.costCents?.let{Text("Margem bruta estimada por unidade: "+usd(p.priceCents-it))}

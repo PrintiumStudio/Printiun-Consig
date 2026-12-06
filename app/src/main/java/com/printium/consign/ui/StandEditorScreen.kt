@@ -17,7 +17,7 @@ import java.time.LocalDate
     var capacity by rememberSaveable(old?.id){mutableStateOf(old?.capacity?.toString().orEmpty())}
     var date by rememberSaveable(old?.id){mutableStateOf(old?.installedDate?:LocalDate.now().toString())}
     var error by rememberSaveable{mutableStateOf(false)}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)){
         Text("Cadastro de expositor")
         OutlinedTextField(code,{code=it},readOnly=old!=null,label={Text("Código")})
         OutlinedTextField(capacity,{capacity=it},label={Text("Capacidade de peças")})

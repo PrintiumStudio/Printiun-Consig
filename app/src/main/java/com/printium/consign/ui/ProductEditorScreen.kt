@@ -32,8 +32,8 @@ fun ProductEditorScreen(old:Product?,busy:Boolean,message:String?,save:(EditorIn
     var remove by rememberSaveable(old?.id){mutableStateOf(false)}
     var localError by remember{mutableStateOf<String?>(null)}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){selected->if(selected!=null){uri=selected;remove=false}}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Text(if(old==null)"Novo produto" else "Editar produto",style=MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        PremiumSectionTitle(if(old==null)"Novo produto" else "Editar produto")
         OutlinedTextField(sku,{sku=it},label={Text("SKU")},readOnly=old!=null,enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth().testTag("editor-sku"))
         OutlinedTextField(name,{name=it},label={Text("Nome")},enabled=!busy,modifier=Modifier.fillMaxWidth().testTag("editor-name"))
         OutlinedTextField(category,{category=it},label={Text("Categoria")},enabled=!busy,modifier=Modifier.fillMaxWidth())

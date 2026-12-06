@@ -17,8 +17,8 @@ import java.util.Locale
 internal fun usd(cents:Long)=NumberFormat.getCurrencyInstance(Locale.US).format(java.math.BigDecimal.valueOf(cents,2))
 @Composable
 fun CatalogScreen(state:CatalogState,filter:(CatalogFilter)->Unit,select:(String)->Unit,create:()->Unit,inventory:Boolean=false) {
-    Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Text(if(inventory)"Estoque central" else "Catálogo",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{heading()})
+    Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        PremiumSectionTitle(if(inventory)"Estoque central" else "Catálogo")
         OutlinedTextField(state.filter.query,{filter(state.filter.copy(query=it.take(200),page=0))},label={Text("Buscar produto ou SKU")},
             singleLine=true,modifier=Modifier.fillMaxWidth().testTag("catalog-search"))
         OutlinedTextField(state.filter.category,{filter(state.filter.copy(category=it.take(200),page=0))},label={Text("Categoria (exata)")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -35,7 +35,7 @@ fun CatalogScreen(state:CatalogState,filter:(CatalogFilter)->Unit,select:(String
             state.loading->CircularProgressIndicator()
             state.error!=null->{Text(state.error);Button({filter(state.filter)}){Text("Tentar novamente")}}
             state.items.isEmpty()->Text("Nenhum produto encontrado.")
-            else->LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            else->LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 items(state.items,key={it.id}){p->
                     Card(onClick={select(p.id)},modifier=Modifier.fillMaxWidth().heightIn(min=72.dp).testTag("product-"+p.id)){
                         Column(Modifier.padding(12.dp)){

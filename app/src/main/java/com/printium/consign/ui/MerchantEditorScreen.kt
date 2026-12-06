@@ -18,7 +18,7 @@ import com.printium.consign.domain.*
     var bps by rememberSaveable(old?.id){mutableStateOf((old?.commissionBps?:3000).toString())}
     var day by rememberSaveable(old?.id){mutableStateOf((old?.visitDay?:1).toString())}
     var error by rememberSaveable{mutableStateOf(false)}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)){
         Text("Cadastro de comércio")
         OutlinedTextField(name,{name=it},label={Text("Nome")})
         OutlinedTextField(contact,{contact=it},label={Text("Contato")})

@@ -23,9 +23,9 @@ fun InventoryScreen(p:Product,central:Long,busy:Boolean,message:String?,produce:
     var confirm by remember{mutableStateOf<Triple<Long,Long,String>?>(null)}
     var production by remember{mutableStateOf<Long?>(null)}
     var error by remember{mutableStateOf<String?>(null)}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         OutlinedButton(back,enabled=!busy){Text("Voltar")}
-        Text("Estoque — "+p.name,style=MaterialTheme.typography.headlineSmall)
+        PremiumSectionTitle("Estoque — "+p.name)
         Text("Saldo central: $central un.")
         if(!p.active)Text("Produto inativo: apenas redução auditada permitida.")
         OutlinedTextField(qty,{qty=it},label={Text("Unidades produzidas")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),enabled=!busy&&p.active,modifier=Modifier.fillMaxWidth().testTag("produce-qty"))
