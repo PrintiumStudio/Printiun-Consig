@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "PREFLIGHT_PASSED_CANDIDATE_INVENTORY_NOT_FINAL_RUNTIME_LOCK",
+  "status": "REVIEW_CONSOLIDATED_FINAL_RUNTIME_LOCK_BLOCKED",
   "base_commit": "a50eda01513db5dcfb35f2998558c505ed05c87d9831b21aa41714305db85e00",
   "runner": "ubuntu-24.04",
   "platform": "linux/amd64",
@@ -33,7 +33,7 @@
     "cache": false,
     "production": false
   },
-  "note": "Second preflight passed defined automated checks. Preserve first failed run evidence. Candidate inventory recorded; complete dependency lock, medium/low review, PGDG scanner coverage and separate implementation authorization pending.",
+  "note": "Documentary consolidation completed within rev7 scope. Definitive reproducible runtime lock and individual vulnerability disposition remain blocked by missing evidence; no third execution authorized.",
   "observed": {
     "run": 47709813479,
     "job": 146272612933,
@@ -260,5 +260,55 @@
       "FPM configuration inspection only, no worker query, no database integration or 36 lab cases executed.",
       "No VPS, production, release, merge, paid services, third run or upload. Independent security review remains required."
     ]
+  },
+  "dependency_review": {
+    "date": "2026-12-06",
+    "authorization": "SentinelX sxc_E183MHEG rev7; documentary review only; no additional execution",
+    "preflight_run": 47710201131,
+    "preflight_pass_preserved": true,
+    "inventory_count": 139,
+    "inventory_status": "observed exact installed package versions; not immutable downloadable package checksum lock",
+    "findings": {
+      "medium": 93,
+      "low": 7,
+      "individual_dispositions_completed": 0,
+      "reason": "Original workflow emitted aggregate counts and only HIGH/CRITICAL details; logs contain no CVE identifiers; run artifact count zero; scan JSON and full SBOM deleted in cleanup. Cannot identify or independently disposition the 100 occurrences from totals. No reconstructed or fabricated list.",
+      "status": "BLOCKED_INDIVIDUAL_EVIDENCE_MISSING"
+    },
+    "pgdg_coverage": {
+      "status": "NOT_PROVEN",
+      "reason": "Trivy documentation states OS advisory coverage focuses on distribution packages and may skip third-party packages; presence in SBOM and Ubuntu OS scan result does not prove vulnerability coverage of PGDG packages. v0.77 documentation URL unavailable; official v0.75 and current development docs corroborate general limitation, not proof of exact v0.77 behavior.",
+      "references": [
+        "https://trivy.dev/docs/v0.75/guide/scanner/vulnerability/",
+        "https://trivy.dev/docs/dev/guide/scanner/vulnerability/",
+        "https://www.postgresql.org/support/security/18/",
+        "https://www.postgresql.org/support/security/19/"
+      ],
+      "upstream_review": "Official versioning lists 18.7 and 19.0 as current supported minor releases as of review date; new major includes prior security fixes. PostgreSQL 19 security table contains no listed entries at review time; this is not a complete package vulnerability assessment.",
+      "required": "Map actual PGDG source package/version and vendor advisories independently, including packaging advisories and client libpq; do not treat Trivy zero high/critical as complete PGDG coverage."
+    },
+    "libpq": {
+      "observed": "19.0-2.pgdg26.04+1",
+      "server": "18.7-1.pgdg26.04+5",
+      "client": "18.7-1.pgdg26.04+5",
+      "status": "DOCUMENTED_PROTOCOL_COMPATIBILITY_RUNTIME_PENDING",
+      "reason": "Official PostgreSQL 19 protocol documentation confirms backwards compatibility and default protocol 3.0. Installation and PHP PDO driver loading passed, no actual server connection, worker query, TLS, SCRAM or transaction test. Keep observed candidate rather than downgrade without evidence.",
+      "references": [
+        "https://www.postgresql.org/docs/19/protocol.html",
+        "https://www.postgresql.org/docs/19/libpq-connect.html",
+        "https://www.postgresql.org/support/versioning/"
+      ],
+      "required": "On separately authorized lab execution verify runtime libpq version and actual PDO connection, SCRAM, TLS verification, prepared statements and transactions to server18.7."
+    },
+    "final_lock": {
+      "approved": false,
+      "missing": [
+        "full retained finding IDs and per-package severity/source/fixed versions and dispositions",
+        "verified PGDG advisory mapping",
+        "immutable signed repository snapshot and package SHA256 for full dependency closure",
+        "actual runtime connectivity and independent security review"
+      ],
+      "next": "Separate explicit authorization required for any additional evidence-producing run; no workflow changes or executions now. Preserve previous successful preflight as scoped result."
+    }
   }
 }
