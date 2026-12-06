@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
     val scope=rememberCoroutineScope()
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){file=it}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)){
-        Text("Recuperação necessária",style=MaterialTheme.typography.headlineSmall)
+        PremiumSectionTitle("Recuperação necessária")
         Text("Dados preservados. Gravações bloqueadas. Não desinstale, não apague dados nem o marcador.")
         Button(retry,enabled=!busy){Text("Verificar novamente")}
         Text("Confira uma cópia de segurança sem substituir os dados atuais.")

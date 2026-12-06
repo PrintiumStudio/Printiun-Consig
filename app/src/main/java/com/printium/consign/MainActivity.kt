@@ -120,7 +120,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val roots=setOf("home","catalog","inventory","merchants","finance","planning","delivery","agenda","reports","dashboard","settings")
-                Column(Modifier.fillMaxSize().safeDrawingPadding()){
+                SideEffect{
+                    val bars=androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
+                    bars.isAppearanceLightStatusBars=true
+                    bars.isAppearanceLightNavigationBars=true
+                }
+                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()){
                     if(route!="home"&&route !in setOf("backup","restoreReview"))ConsigniumBrandHeader()
                     Box(Modifier.weight(1f)){
                         when(route){

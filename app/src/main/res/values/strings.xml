@@ -19,4 +19,6 @@
     <string name="planning_title">Planejamento inteligente</string>
     <string name="dashboard_title">Painel executivo</string>
     <string name="backup_title">Backup protegido</string>
+    <string name="premium_home_title">Painel Principal</string>
+    <string name="premium_settings_title">Configurações</string>
 </resources>

@@ -18,11 +18,11 @@ import com.printium.consign.domain.*
     var stand by remember(f){mutableStateOf(f?.standId.orEmpty())}
     var today by remember{mutableStateOf(false)}
     val d=s.dashboard
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("dashboard-list")){
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("dashboard-list")){
         item{
             Surface(color=ConsigniumForest,contentColor=androidx.compose.ui.graphics.Color.White,shape=MaterialTheme.shapes.large,modifier=Modifier.fillMaxWidth()){
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                    Text("Painel executivo",style=MaterialTheme.typography.headlineSmall)
+                    PremiumSectionTitle("Painel executivo")
                     Text(androidx.compose.ui.res.stringResource(com.printium.consign.R.string.brand_subtitle),color=ConsigniumGold,style=MaterialTheme.typography.bodyMedium)
                 }
             }
