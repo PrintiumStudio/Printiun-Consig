@@ -16,6 +16,17 @@ val PremiumGold=Color(0xffd4af37)
 val PremiumChampagne=Color(0xffffe39b)
 val PremiumIvory=Color(0xfff5f8f2)
 
+// Scoped Premium Light tokens. Existing operational color scheme remains unchanged.
+val LightCanvas=Color(0xfff7f5f0)
+val LightSurface=Color.White
+val LightSage=Color(0xffe7eee3)
+val LightForest=ConsigniumForest
+val LightGold=Color(0xffc49a38)
+val LightInk=Color(0xff172b23)
+val LightMuted=Color(0xff4e6257)
+val LightOutline=Color(0xffdadfd7)
+val LightGoldDark=Color(0xff85651b)
+
 @Composable fun PrintiumTheme(content:@Composable ()->Unit){
     val colors=lightColorScheme(primary=PremiumForest,onPrimary=Color.White,
         primaryContainer=Color(0xffd9eee1),onPrimaryContainer=PremiumDeep,

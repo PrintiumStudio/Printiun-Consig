@@ -21,9 +21,9 @@ import com.printium.consign.R
 }
 
 @Composable fun ConsigniumBrandHeader(){
-    Surface(color=PremiumDeep,contentColor=Color.White,modifier=Modifier.fillMaxWidth()){
+    Surface(color=LightForest,contentColor=Color.White,modifier=Modifier.fillMaxWidth()){
         Row(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            PremiumBrandLogo(48.dp,null)
+            PremiumBrandLogo(44.dp,null)
             Text(stringResource(R.string.app_name),style=MaterialTheme.typography.titleLarge)
         }
     }

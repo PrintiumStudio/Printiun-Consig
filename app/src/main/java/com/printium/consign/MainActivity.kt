@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Column(Modifier.fillMaxSize().background(if(route in roots) PremiumDeep else PremiumIvory).safeDrawingPadding().imePadding()){
                     if(route!="home"&&route !in setOf("backup","restoreReview"))ConsigniumBrandHeader()
-                    Box(Modifier.weight(1f).fillMaxWidth().background(PremiumIvory)){
+                    Box(Modifier.weight(1f).fillMaxWidth().background(if(route=="home"||route=="settings") LightCanvas else PremiumIvory)){
                         when(route){
                             "planning"->PlanningHomeScreen(ps,{planning.rank();route="ranking"},::planningSelect,{planning.productionProducts();route="production"},{planning.history();route="planHistory"},planning::home,planning::discard,{route="home"})
                             "ranking"->SalesRankingScreen(ps,{planning.rank(it)},planning::window,{planningHome()})
