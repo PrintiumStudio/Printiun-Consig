@@ -1,5 +1,5 @@
 # PC-08.3 — Smart APK Signing
-Status: escopo exato dos seis arquivos autorizado pelo proprietário em 2026-12-06; implementação submetida a CI, resultados ainda pendentes. Não constitui autorização para publicar ou alterar dados do dispositivo.
+Status: escopo exato dos seis arquivos autorizado pelo proprietário em 2026-12-06; implementação concluída; CI automatizado aprovado no commit identificado abaixo; assinatura e aceite físico pendentes. Não constitui autorização para publicar ou alterar dados do dispositivo.
 
 ## Evidência e base
 - Branch isolada feature/pc-08-3-smart-apk-signing a partir de d2c671db3764814aa0a4fff4481bd0ce1bfb630f6133783c41824036539d509c (PC-08.2).
@@ -36,3 +36,10 @@ Referências: PRINTIUM Engineering Excellence Standard, MIT/Harvard/Yale educaci
 4. Em PowerShell interativo, executar scripts/pc083-sign-local.ps1 com UnsignedApk, OutputApk (novo caminho), Keystore, Alias, ExpectedUnsignedSha256 (CI), ExpectedCertificateSha256 (keytool), ExpectedVersionCode 3. SdkRoot opcional. Revisar script; não contornar política de execução. Apksigner pede senha localmente. O script não instala, não publica, não gera chave; verifica APK e alinhamento antes/depois, rejeita assinatura existente, compara fingerprint e retorna hash final.
 5. Instalação debug anterior não é atualizável por chave nova. Se chave original legítima indisponível, realizar backup autenticado e restauração ensaiada em ambiente descartável incluindo fotos. Instalação limpa só com confirmação explícita e dados seguros. Uma vez instalada versão definitiva, futuras atualizações exigem mesma chave, package e versionCode maior. Não usar old.apk para downgrade.
 6. Os 13 testes Python são verificações sintéticas de contrato (inclusive material v1 e marcador v2/v3); não substituem assinatura real, testes PowerShell, revisão independente ou teste físico. Regressão CI existente utiliza chave debug descartável do ambiente, não chave de produção. Nenhuma credencial definitiva no CI. PC09 bloqueada até comprovação dos gates manuais.
+
+## Evidência final do CI — 2026-12-06
+- Commit de implementação testado: 81235996cb3a24030ef726718f423c7478254860d1323d2a00071e96a2f97c24.
+- Run 47616355158: cinco jobs concluídos com sucesso. Logs confirmam 228 JVM + 286 API26 + 286 API36 = 800 execuções de regressão, e 13 testes sintéticos de contrato (813 execuções). Atualização com chave debug descartável verificada nos dois emuladores; não confundir com assinatura definitiva.
+- Artefato unsigned 15973971811: SHA256 164d8b7ef731c8bc799d99928a28120f34f086acafe41965477528d2974fa78a; pacote com.printium.consign, versionCode 3, versão 1.0.0-rc.2. Proprietário informou hash coincidente no Windows.
+- Permanecem pendentes: execução PowerShell local, assinatura real e verificação do certificado, custódia/backup, migração segura da assinatura debug, aceite físico S26, revisão independente e teste de atualização permanente. Não instalar unsigned, não apagar dados. Sem homologação integral 10/10.
+- Este registro é documental; o run aprovado se refere ao commit de implementação acima, não a um commit posterior de documentação.
