@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.printium.consign.ui.*
 import com.printium.consign.data.CoreRepository
+import com.printium.consign.domain.XmlInventoryMode
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
         val factory=object:ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T:ViewModel> create(modelClass:Class<T>):T=when(modelClass){
+                XmlImportViewModel::class.java->XmlImportViewModel(app.repository,app.xmlImport) as T
                 CoreViewModel::class.java->CoreViewModel(app.repository) as T
                 CatalogViewModel::class.java->CatalogViewModel(app.repository,app.catalog,app.photos) as T
                 OperationsViewModel::class.java->OperationsViewModel(app.repository,app.operations) as T
@@ -68,11 +70,19 @@ class MainActivity : ComponentActivity() {
                 val operations:OperationsViewModel=viewModel(factory=factory)
                 val finance:FinanceViewModel=viewModel(factory=factory)
                 val planning:PlanningViewModel=viewModel(factory=factory)
+                val xml:XmlImportViewModel=viewModel(factory=factory)
+                val xs by xml.state.collectAsStateWithLifecycle()
                 val ps by planning.state.collectAsStateWithLifecycle()
                 val fs by finance.state.collectAsStateWithLifecycle()
                 val os by operations.state.collectAsStateWithLifecycle()
                 val state by model.state.collectAsStateWithLifecycle()
                 var route by rememberSaveable{mutableStateOf("home")}
+                var xmlReturn by rememberSaveable{mutableStateOf("catalog")}
+                fun openXml(mode:XmlInventoryMode,stand:String?=null,visit:String?=null){
+                    if(xs.busy||state.busy||os.busy||fs.busy||ps.busy||ds.busy||bs.busy||bs.recoveryRequired)return
+                    xmlReturn=route;xml.begin(mode,stand,visit);route="xmlImport"
+                }
+                fun xmlBack(){if(!xs.busy){xml.discard();route=xmlReturn}}
                 var backupInitial by rememberSaveable{mutableStateOf("EXPORT")}
                 LaunchedEffect(route){if(route=="home")homeDashboard.preset(7,false)}
                 var tab by rememberSaveable{mutableStateOf("catalog")}
@@ -93,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 fun stand(id:String){standId=id;page=0;operations.stand(id);route="stand"}
                 LaunchedEffect(Unit){
                     when(route){
+                        "xmlImport"->if(xs.snapshot==null&&!xs.busy){route=xmlReturn;xml.discard()}
                         "merchants"->operations.list(os.filter)
                         "merchant","merchantEdit","newStand"->if(merchantId.isNotBlank() && os.merchant==null)operations.merchant(merchantId,page)
                         "stand","standEdit"->if(standId.isNotBlank() && os.stand==null)operations.stand(standId,page)
@@ -105,11 +116,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(selected){if(selected!=null && state.selectedId!=selected)model.select(requireNotNull(selected))}
-                fun back(){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";"financeReview"->"count";"payment","receipt"->"financeDetail";"count","financeDetail"->"finance";"planReview"->planningReturn;"reportPreview"->"reports";"restoreReview"->"backup";"ranking","replenish","rotation","production","planHistory"->"planning";else->"home"}}}
+                fun back(){if(route=="xmlImport"){xmlBack();return};if(!xs.busy&&!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){model.clearMessage();route=when(route){"editor","stock"->"detail";"new","detail"->tab;"merchantEdit","newStand"->"merchant";"standEdit"->"stand";"financeReview"->"count";"payment","receipt"->"financeDetail";"count","financeDetail"->"finance";"planReview"->planningReturn;"reportPreview"->"reports";"restoreReview"->"backup";"ranking","replenish","rotation","production","planHistory"->"planning";else->"home"}}}
                 LaunchedEffect(bs.recoveryRequired){if(bs.recoveryRequired&&!bs.busy){route="home";selected=null;merchantId="";standId="";planningStand="";financeVisit="";viewModelStore.clear();startup=false}}
                 DisposableEffect(route){if(route in setOf("backup","restoreReview"))window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}}
-                BackHandler(route!="home"){if(!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){if(route=="restoreReview")backup.discard{route="backup"}else back()}}
-                val navigationEnabled=!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired
+                BackHandler(route!="home"){if(!xs.busy&&!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired){if(route=="restoreReview")backup.discard{route="backup"}else back()}}
+                val navigationEnabled=!xs.busy&&!state.busy&&!os.busy&&!fs.busy&&!ps.busy&&!ds.busy&&!bs.busy&&!bs.recoveryRequired
                 fun navigate(destination:String){
                     if(!navigationEnabled)return
                     when(destination){
@@ -137,13 +148,14 @@ class MainActivity : ComponentActivity() {
                         when(route){
                             "planning"->PlanningHomeScreen(ps,{planning.rank();route="ranking"},::planningSelect,{planning.productionProducts();route="production"},{planning.history();route="planHistory"},planning::home,planning::discard,{route="home"})
                             "ranking"->SalesRankingScreen(ps,{planning.rank(it)},planning::window,{planningHome()})
-                            "replenish"->ReplenishmentScreen(ps,planning::targets,::planningPreview,{route="rotation"},{planningHome()})
+                            "xmlImport"->XmlImportScreen(xs,xml,::xmlBack,{id->stand(id)},{id->financeSelect(id)},{id,targets->planningStand=id;planning.stand(id){val cur=planning.state.value;planning.targets(cur.horizon,cur.buffer,targets);route="replenish"}})
+                            "replenish"->ReplenishmentScreen(ps,planning::targets,::planningPreview,{route="rotation"},{planningHome()},{ps.snapshot?.let{openXml(XmlInventoryMode.REPLENISHMENT_PLAN,it.stand.id)}})
                             "rotation"->RotationScreen(ps,::planningPreview,{route="replenish"})
                             "production"->ProductionPlanScreen(ps,planning::production,planning::home,::planningPreview,{planningHome()})
                             "planReview"->ps.preview?.let{p->PlanningReviewScreen(p,ps.busy,ps.message,{planning.confirm(p){route="planHistory"}},{planning.preview(p.request){}},{route=planningReturn})}?:Text("Revise novamente o planejamento.")
                             "planHistory"->PlanningHistoryScreen(ps,planning::historyDetail,planning::history,{planningHome()})
                             "finance"->SettlementListScreen(fs,finance::list,::financeSelect,finance::discardPending,{route="home"})
-                            "count"->fs.draft?.let{d->CountEditorScreen(d,fs.busy,fs.message,{e,t->finance.save(d,e,t)},{finance.review(d.visit.id){route="financeReview"}},{finance.refresh(d,it)},{financeList()})}?:CircularProgressIndicator()
+                            "count"->fs.draft?.let{d->CountEditorScreen(d,fs.busy,fs.message,{e,t->finance.save(d,e,t)},{finance.review(d.visit.id){route="financeReview"}},{finance.refresh(d,it)},{financeList()},{openXml(XmlInventoryMode.COUNT_REVIEW,d.stand.id,d.visit.id)})}?:CircularProgressIndicator()
                             "financeReview"->fs.preview?.let{v->SettlementReviewScreen(v,fs.busy,fs.message,{finance.close(v){route="financeDetail"}},{financeSelect(v.draft.visit.id)})}?:CircularProgressIndicator()
                             "financeDetail"->fs.detail?.let{d->SettlementDetailScreen(d,fs.busy,fs.message,{route="payment"},{id,r->finance.reverse(d,id,r)},{yes,r->finance.cancel(d,yes,r)},{finance.receipt(d.settlement.id){route="receipt"}},{finance.detail(d.settlement.id)},{financeList()})}?:CircularProgressIndicator()
                             "payment"->fs.detail?.let{d->PaymentEditorScreen(d,fs.busy,fs.message,{a,m,r,x->finance.pay(d,a,m,r,x){route="financeDetail"}},{route="financeDetail"})}?:CircularProgressIndicator()
@@ -153,7 +165,7 @@ class MainActivity : ComponentActivity() {
                             "merchant"->MerchantDetailScreen(os,{operations.clear();route="merchantEdit"},{active->os.merchant?.let{operations.merchantActive(it,active)}},{operations.clear();route="newStand"},::stand,{merchants()},{page++;operations.merchant(merchantId,page)},{page=maxOf(0,page-1);operations.merchant(merchantId,page)})
                             "merchantEdit"->os.merchant?.let{m->val frozen=rememberSaveable(m.id,saver=listSaver<Merchant,Any>(save={listOf(it.id,it.name,it.contact,it.address,it.commissionBps,it.visitDay,it.active)},restore={Merchant(it[0] as String,it[1] as String,it[2] as String,it[3] as String,it[4] as Int,it[5] as Int,it[6] as Boolean)})){m};MerchantEditorScreen(frozen,os.busy,os.message,{d->operations.saveMerchant(frozen,d){merchant(frozen.id)}},{merchant(frozen.id)})}?:CircularProgressIndicator()
                             "newStand"->StandEditorScreen(null,os.busy,os.message,{d->operations.saveStand(merchantId,null,d){merchant(merchantId)}},{merchant(merchantId)})
-                            "stand"->StandDetailScreen(os,{operations.clear();route="standEdit"},{active->os.stand?.let{operations.standActive(it,active)}},{a,b->os.stand?.let{operations.open(it,a,b)}},operations::cancel,operations::refresh,{os.stand?.let{merchant(it.merchantId)}?:merchants()},{page++;operations.stand(standId,page)},{page=maxOf(0,page-1);operations.stand(standId,page)},::financeSelect,::planningSelect)
+                            "stand"->StandDetailScreen(os,{operations.clear();route="standEdit"},{active->os.stand?.let{operations.standActive(it,active)}},{a,b->os.stand?.let{operations.open(it,a,b)}},operations::cancel,operations::refresh,{os.stand?.let{merchant(it.merchantId)}?:merchants()},{page++;operations.stand(standId,page)},{page=maxOf(0,page-1);operations.stand(standId,page)},::financeSelect,::planningSelect,{os.stand?.let{openXml(XmlInventoryMode.INITIAL_INVENTORY,it.id)}})
                             "standEdit"->os.stand?.let{s->val frozen=rememberSaveable(s.id,saver=listSaver<Stand,Any>(save={listOf(it.id,it.merchantId,it.normalizedCode,it.capacity,it.installedDate,it.active)},restore={Stand(it[0] as String,it[1] as String,it[2] as String,it[3] as Long,it[4] as String,it[5] as Boolean)})){s};StandEditorScreen(frozen,os.busy,os.message,{d->operations.saveStand(frozen.merchantId,frozen,d){stand(frozen.id)}},{stand(frozen.id)})}?:CircularProgressIndicator()
                             "delivery"->DeliveryScreen(os,{a,b->operations.preview(a,b)},{p,l,r->operations.deliver(p,l,r){route="home"}},{route="home"},operations::deliveryOptions,operations::preview)
                             "agenda"->VisitScheduleScreen(os,::stand,{route="home"},{page++;operations.schedule(page)},{page=maxOf(0,page-1);operations.schedule(page)})
@@ -166,7 +178,7 @@ class MainActivity : ComponentActivity() {
                             "restoreReview"->RestoreReviewScreen(bs,backup::safety,{phrase->backup.restore(phrase){
                                 route="home";selected=null;merchantId="";standId="";planningStand="";financeVisit="";viewModelStore.clear();recreate()
                             }},{backup.discard{route="backup"}})
-                            "catalog","inventory"->CatalogScreen(state,model::filter,{id->selected=id;model.select(id);route="detail"},{model.clearMessage();route="new"},route=="inventory")
+                            "catalog","inventory"->CatalogScreen(state,model::filter,{id->selected=id;model.select(id);route="detail"},{model.clearMessage();route="new"},route=="inventory",{openXml(XmlInventoryMode.INITIAL_INVENTORY)})
                             "new"->ProductEditorScreen(null,state.busy,state.message,{input,uri,remove->model.save(null,input,uri,remove){route=tab}},{back()})
                             "editor"->state.product?.let{p->
                                 // Freeze the expected revision throughout the editor lifetime, including recreation.

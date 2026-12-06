@@ -34,6 +34,7 @@ class XmlImportViewModel(private val core:CoreRepository,private val reads:XmlIm
     }
     fun load(resolver:ContentResolver,uri:Uri)=run{
         val s=mutable.value
+        mutable.update{it.copy(snapshot=null,edits=emptyList(),completed=false,reason="")}
         val doc=XmlDocumentReader.read(resolver,uri)
         require(doc.mode==s.mode)
         display(reads.snapshot(doc,s.standId,s.visitId))

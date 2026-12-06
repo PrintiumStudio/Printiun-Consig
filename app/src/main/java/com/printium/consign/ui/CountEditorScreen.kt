@@ -11,7 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.printium.consign.domain.*
 
-@Composable fun CountEditorScreen(d:VisitDraft,busy:Boolean,message:String?,save:(List<CountEdit>,Long)->Unit,review:()->Unit,refresh:(String)->Unit,back:()->Unit){
+@Composable fun CountEditorScreen(d:VisitDraft,busy:Boolean,message:String?,save:(List<CountEdit>,Long)->Unit,review:()->Unit,refresh:(String)->Unit,back:()->Unit,importXml:(()->Unit)?=null){
     val edits=remember(d.visit.id,d.visit.draftRevision){mutableStateMapOf<String,List<String>>()}
     var tax by remember(d.visit.id,d.visit.draftRevision){mutableStateOf(FinanceRules.usd(d.visit.draftTaxCents))}
     var reason by remember{mutableStateOf("")}
@@ -25,6 +25,8 @@ import com.printium.consign.domain.*
             Text("Confira cada SKU. Perdas, avarias e devoluções são separadas das vendas.")
             if(d.stale)Text("Estoque alterado. Reinicie a contagem com confirmação.")
             if(d.visit.status!="OPEN")Text("Visita "+d.visit.status+" — somente leitura")
+            if(importXml!=null)TextButton(importXml,enabled=editable&&!dirty,modifier=Modifier.testTag("count-import-xml")){Text("Importar contagem XML")}
+            if(dirty&&importXml!=null)Text("Salve as alterações antes de importar.")
             message?.let{Text(it)}
         }
         items(d.rows,key={it.count.productId}){r->

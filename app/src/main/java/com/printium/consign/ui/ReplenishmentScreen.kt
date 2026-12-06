@@ -11,7 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.printium.consign.domain.*
 
-@Composable fun ReplenishmentScreen(s:PlanningState,recalculate:(Int,Int,Map<String,Long>)->Unit,preview:(PlanRequest)->Unit,rotate:()->Unit,back:()->Unit){
+@Composable fun ReplenishmentScreen(s:PlanningState,recalculate:(Int,Int,Map<String,Long>)->Unit,preview:(PlanRequest)->Unit,rotate:()->Unit,back:()->Unit,importXml:(()->Unit)?=null){
     val snap=s.snapshot
     if(snap==null){Text(s.message?:"Carregando expositor");return}
     var horizon by remember(snap.stand.id,s.horizon){mutableStateOf(s.horizon.toString())}
@@ -29,6 +29,7 @@ import com.printium.consign.domain.*
             OutlinedTextField(horizon,{horizon=it},label={Text("Horizonte em dias (1–28)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
             OutlinedTextField(buffer,{buffer=it},label={Text("Segurança (%)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
             Button({try{recalculate(horizon.toInt(),buffer.toInt(),targets.filterValues{it.isNotBlank()}.mapValues{it.value.toLong()});error=false}catch(_:Exception){error=true}},enabled=!s.loading){Text("Recalcular")}
+            if(importXml!=null)TextButton(importXml,enabled=enabled&&!dirty,modifier=Modifier.testTag("replenish-import-xml")){Text("Importar reposição XML")}
             TextButton(rotate){Text("Rotação de produtos")}
             OutlinedTextField(query,{query=it},label={Text("Buscar SKU / nome")})
             if(error)Text("Confira os valores.");s.message?.let{Text(it)}

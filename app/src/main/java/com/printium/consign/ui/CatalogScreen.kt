@@ -16,7 +16,7 @@ import java.util.Locale
 
 internal fun usd(cents:Long)=NumberFormat.getCurrencyInstance(Locale.US).format(java.math.BigDecimal.valueOf(cents,2))
 @Composable
-fun CatalogScreen(state:CatalogState,filter:(CatalogFilter)->Unit,select:(String)->Unit,create:()->Unit,inventory:Boolean=false) {
+fun CatalogScreen(state:CatalogState,filter:(CatalogFilter)->Unit,select:(String)->Unit,create:()->Unit,inventory:Boolean=false,importXml:(()->Unit)?=null) {
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         PremiumSectionTitle(if(inventory)"Estoque central" else "Catálogo")
         OutlinedTextField(state.filter.query,{filter(state.filter.copy(query=it.take(200),page=0))},label={Text("Buscar produto ou SKU")},
@@ -31,6 +31,7 @@ fun CatalogScreen(state:CatalogState,filter:(CatalogFilter)->Unit,select:(String
                 modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text(when(state.filter.sort){CatalogSort.NAME->"Nome";CatalogSort.SKU->"SKU";CatalogSort.STOCK->"Quantidade"})}
         }
         if(!inventory)Button(create,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("new-product")){Text("Novo produto")}
+        if(!inventory&&importXml!=null)OutlinedButton(importXml,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("catalog-import-xml"),enabled=!state.busy){Text(androidx.compose.ui.res.stringResource(com.printium.consign.R.string.spi_import_xml))}
         when {
             state.loading->CircularProgressIndicator()
             state.error!=null->{Text(state.error);Button({filter(state.filter)}){Text("Tentar novamente")}}

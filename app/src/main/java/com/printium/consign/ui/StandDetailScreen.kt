@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.printium.consign.data.Visit
 import java.time.LocalDate
 
-@Composable fun StandDetailScreen(state:OperationsState,edit:()->Unit,activate:(Boolean)->Unit,open:(String,String)->Unit,cancel:(Visit,String)->Unit,refresh:(Visit,String)->Unit,back:()->Unit,nextPage:()->Unit,previousPage:()->Unit,settlement:(String)->Unit={},planning:(String)->Unit={}){
+@Composable fun StandDetailScreen(state:OperationsState,edit:()->Unit,activate:(Boolean)->Unit,open:(String,String)->Unit,cancel:(Visit,String)->Unit,refresh:(Visit,String)->Unit,back:()->Unit,nextPage:()->Unit,previousPage:()->Unit,settlement:(String)->Unit={},planning:(String)->Unit={},importXml:(()->Unit)?=null){
     val s=state.stand
     if(s==null){Text(state.message?:"Carregando expositor");return}
     var start by rememberSaveable(s.id){mutableStateOf(LocalDate.now().minusDays(6).toString())}
@@ -22,6 +22,7 @@ import java.time.LocalDate
         item{PremiumSectionTitle(s.normalizedCode);Text("Capacidade: "+s.capacity);Text("Ocupação: "+state.occupied);Text("Vagas: "+(s.capacity-state.occupied));Text(if(s.active)"Ativo" else "Inativo")
             Row{TextButton(edit,enabled=!state.busy){Text("Editar")};TextButton({activate(!s.active)},enabled=!state.busy){Text(if(s.active)"Inativar" else "Reativar")}}
             TextButton({planning(s.id)},enabled=s.active&&!state.busy){Text("Planejar reposição / rotação")}
+            if(importXml!=null)TextButton(importXml,enabled=s.active&&!state.busy&&state.occupied==0L,modifier=Modifier.testTag("stand-import-xml")){Text("Importar inventário XML")}
             state.message?.let{Text(it)}
             Text("Estoque por SKU")}
         items(state.stock.size){i->val row=state.stock[i];Text(row.skuNormalized+" — "+row.qty)}
