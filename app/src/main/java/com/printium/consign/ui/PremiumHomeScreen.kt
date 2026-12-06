@@ -1,5 +1,4 @@
 package com.printium.consign.ui
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -13,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -26,23 +24,26 @@ import com.printium.consign.R
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PremiumDeep,PremiumForest,PremiumDeep)))){
         val scale=LocalDensity.current.fontScale
         val twoColumns=maxWidth>=340.dp&&scale<=1.35f
-        val kpiColumns=if(maxWidth>=392.dp&&scale<=1.1f)4 else if(maxWidth>=300.dp&&scale<=1.5f)2 else 1
+        val kpiColumns=if(maxWidth>=480.dp&&scale<=1.1f)4 else if(maxWidth>=300.dp&&scale<=1.5f)2 else 1
+        val logoSize=if(maxWidth>=392.dp)76.dp else 64.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("premium-home"),horizontalAlignment=Alignment.CenterHorizontally){
             PremiumRibbon()
             if(twoColumns){
-                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
-                    Image(painterResource(R.drawable.consignium_logo),contentDescription="Marca Consignium",modifier=Modifier.size(92.dp).testTag("premium-logo"))
-                    Text("Consignium",fontSize=30.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
+                Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).testTag("premium-header"),horizontalArrangement=Arrangement.spacedBy(10.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
+                    PremiumBrandLogo(logoSize,"Marca Consignium",Modifier.testTag("premium-logo"))
+                    Text("Consignium",Modifier.testTag("premium-wordmark"),fontSize=26.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
                 }
             }else{
-                Image(painterResource(R.drawable.consignium_logo),contentDescription="Marca Consignium",modifier=Modifier.size(92.dp).testTag("premium-logo"))
-                Text("Consignium",fontSize=30.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
+                Column(Modifier.fillMaxWidth().padding(horizontal=12.dp).testTag("premium-header"),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    PremiumBrandLogo(logoSize,"Marca Consignium",Modifier.testTag("premium-logo"))
+                    Text("Consignium",Modifier.testTag("premium-wordmark"),fontSize=24.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
+                }
             }
-            Box(Modifier.padding(vertical=6.dp).width(100.dp).height(2.dp).background(PremiumGold))
-            Text(androidx.compose.ui.res.stringResource(R.string.premium_home_title),Modifier.semantics{heading()},fontSize=26.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
+            Box(Modifier.padding(vertical=4.dp).width(100.dp).height(2.dp).background(PremiumGold))
+            Text(androidx.compose.ui.res.stringResource(R.string.premium_home_title),Modifier.padding(horizontal=12.dp).semantics{heading()}.testTag("premium-title"),fontSize=24.sp,fontWeight=FontWeight.Bold,color=PremiumIvory,textAlign=TextAlign.Center)
             Text("Gestão inteligente de consignados",Modifier.padding(horizontal=16.dp),color=PremiumIvory,fontSize=14.sp,textAlign=TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).border(1.dp,PremiumGold,RoundedCornerShape(18.dp)).padding(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).border(1.dp,PremiumGold,RoundedCornerShape(18.dp)).padding(10.dp).testTag("premium-kpi-grid"),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 val labels=listOf("Produtos","Stands","Vendas · 7 dias","A repor")
                 val icons=listOf("products","stands","sales","rotation")
                 labels.indices.chunked(kpiColumns).forEach{indices->
@@ -61,9 +62,9 @@ import com.printium.consign.R
                 if(model.loading)LinearProgressIndicator(Modifier.fillMaxWidth().testTag("premium-loading"),color=PremiumGold)
                 model.error?.let{Text(it,color=PremiumIvory);TextButton(retry,enabled=enabled,modifier=Modifier.testTag("premium-retry"),colors=ButtonDefaults.textButtonColors(contentColor=PremiumChampagne)){Text("Tentar novamente")}}
             }
-            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 premiumModules.chunked(if(twoColumns)2 else 1).forEach{items->
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         items.forEach{item->PremiumModuleCard(item,enabled,{onDestination(item.id)},Modifier.weight(1f))}
                     }
                 }

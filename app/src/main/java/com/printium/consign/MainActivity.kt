@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,6 +46,11 @@ class MainActivity : ComponentActivity() {
                 var startupAttempt by remember{mutableIntStateOf(0)}
                 LaunchedEffect(startupAttempt){startup=app.ensureStartup()}
                 if(startup!=true){
+                    SideEffect{
+                        val bars=androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
+                        bars.isAppearanceLightStatusBars=startup==false
+                        bars.isAppearanceLightNavigationBars=startup==false
+                    }
                     if(startup==false){
                         DisposableEffect(Unit){window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)}}
                         RecoveryScreen(app.backup){startup=null;startupAttempt++}
@@ -122,12 +128,12 @@ class MainActivity : ComponentActivity() {
                 val roots=setOf("home","catalog","inventory","merchants","finance","planning","delivery","agenda","reports","dashboard","settings")
                 SideEffect{
                     val bars=androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
-                    bars.isAppearanceLightStatusBars=true
-                    bars.isAppearanceLightNavigationBars=true
+                    bars.isAppearanceLightStatusBars=route !in roots
+                    bars.isAppearanceLightNavigationBars=route !in roots
                 }
-                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()){
+                Column(Modifier.fillMaxSize().background(if(route in roots) PremiumDeep else PremiumIvory).safeDrawingPadding().imePadding()){
                     if(route!="home"&&route !in setOf("backup","restoreReview"))ConsigniumBrandHeader()
-                    Box(Modifier.weight(1f)){
+                    Box(Modifier.weight(1f).fillMaxWidth().background(PremiumIvory)){
                         when(route){
                             "planning"->PlanningHomeScreen(ps,{planning.rank();route="ranking"},::planningSelect,{planning.productionProducts();route="production"},{planning.history();route="planHistory"},planning::home,planning::discard,{route="home"})
                             "ranking"->SalesRankingScreen(ps,{planning.rank(it)},planning::window,{planningHome()})
