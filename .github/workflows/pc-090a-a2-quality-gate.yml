@@ -43,10 +43,26 @@ jobs:
           name="pc090a-preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "LAB_NAME=$name" >> "$GITHUB_ENV"
           echo "LAB_BASE=$base" >> "$GITHUB_ENV"
-          docker run --name "$name" --label "pc090a.run=$GITHUB_RUN_ID" --platform linux/amd64 --memory 1536m --pids-limit 256 --security-opt no-new-privileges --entrypoint /bin/bash "$base" -c '
+          keydir=$(mktemp -d "$RUNNER_TEMP/pc090a-key.XXXXXX")
+          echo "LAB_KEYDIR=$keydir" >> "$GITHUB_ENV"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 60 "$(jq -er .pgdg.key_url "$lock")" -o "$keydir/pgdg.asc"
+          fingerprint=$(gpg --batch --with-colons --show-keys "$keydir/pgdg.asc" | awk -F: '$1=="pub"{n++;p=1;next} $1=="fpr"&&p{print $10;p=0} END{if(n!=1)exit 1}')
+          test "$fingerprint" = "$(jq -er .pgdg.fingerprint "$lock")"
+          echo "PREFLIGHT_PGDG_FINGERPRINT=$fingerprint"
+          chmod 755 "$keydir"
+          chmod 644 "$keydir/pgdg.asc"
+          docker run --mount "type=bind,source=$keydir/pgdg.asc,target=/tmp/pc090a-pgdg.asc,readonly" --name "$name" --label "pc090a.run=$GITHUB_RUN_ID" --platform linux/amd64 --memory 1536m --pids-limit 256 --security-opt no-new-privileges --entrypoint /bin/bash "$base" -c '
             set -euo pipefail
             export DEBIAN_FRONTEND=noninteractive
             apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any update
+            printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
+            chmod 755 /usr/sbin/policy-rc.d
+            apt-get -y --no-install-recommends -o APT::Get::AllowUnauthenticated=false install ca-certificates
+            install -m 0644 /tmp/pc090a-pgdg.asc /usr/share/keyrings/pc090a-pgdg.asc
+            printf "Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: resolute-pgdg\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/pc090a-pgdg.asc\n" > /etc/apt/sources.list.d/pc090a-pgdg.sources
+            printf "Package: postgresql-18 postgresql-client-18 postgresql-common postgresql-client-common libpq5 pgdg-keyring\nPin: origin apt.postgresql.org\nPin-Priority: 700\n\nPackage: *\nPin: origin apt.postgresql.org\nPin-Priority: -1\n" > /etc/apt/preferences.d/pc090a-pgdg
+            apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false -o APT::Update::Error-Mode=any update
+            echo "PREFLIGHT_PGDG_SIGNED_INDEX_OK"
             cat /etc/os-release
             apt-cache policy postgresql-18 postgresql-client-18 php8.5-cli php8.5-fpm php8.5-pgsql ca-certificates
             packages=(postgresql-18 postgresql-client-18 php8.5-cli php8.5-fpm php8.5-pgsql ca-certificates)
@@ -58,6 +74,10 @@ jobs:
               pins+=("$p=$v")
             done
             pg=${pins[0]#*=}
+            test "$pg" = "18.7-1.pgdg26.04+5"
+            test "${pins[1]#*=}" = "$pg"
+            printf "%s\n" "${pins[@]}" | grep -E "^php8[.]5-(cli|fpm|pgsql)=8[.]5"
+            echo "PREFLIGHT_PGDG_EXACT_VERSION_OK=$pg"
             upstream=${pg#*:}; upstream=${upstream%%-*}
             if ! dpkg --compare-versions "$upstream" ge 18.7 || ! [[ "$upstream" =~ ^18[.] ]]; then
               echo "PREFLIGHT_BLOCKED_PG=$pg; vendor backport disposition requires review"
@@ -140,5 +160,6 @@ jobs:
             fi
           fi
           if [[ -n "${LAB_IMAGE:-}" ]]; then docker image rm "$LAB_IMAGE"; fi
+          if [[ -n "${LAB_KEYDIR:-}" && "$LAB_KEYDIR" == "$RUNNER_TEMP"/pc090a-key.* ]]; then rm -rf -- "$LAB_KEYDIR"; fi
           if [[ -n "${LAB_SCRATCH:-}" && "$LAB_SCRATCH" == "$RUNNER_TEMP"/pc090a-scan.* ]]; then rm -rf -- "$LAB_SCRATCH"; fi
           echo 'PREFLIGHT_CLEANUP_OK'
