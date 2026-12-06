@@ -1,6 +1,10 @@
 package com.printium.consign.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,23 +32,33 @@ import androidx.compose.ui.unit.dp
         Column(Modifier.fillMaxWidth()){
             HorizontalDivider(color=PremiumGold,thickness=1.dp)
             BoxWithConstraints(Modifier.fillMaxWidth()){
-            val scale=LocalDensity.current.fontScale
-            val compact=maxWidth<350.dp||scale>1.1f
-            Row(if(compact)Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=4.dp) else Modifier.fillMaxWidth().padding(horizontal=2.dp),horizontalArrangement=Arrangement.SpaceEvenly){
-                premiumTabs.forEach{item->
-                    val displayLabel=if(item.id=="settings") "Ajustes" else item.label
-                    val active=when(item.id){"catalog"->route in setOf("catalog","inventory");"merchants"->route=="merchants";"reports"->route in setOf("reports","dashboard");else->route==item.id}
-                    TextButton(onClick={navigate(item.id)},enabled=enabled,
-                        modifier=(if(compact)Modifier.widthIn(min=(84*scale.coerceAtLeast(1f)).dp) else Modifier.weight(1f)).heightIn(min=56.dp).testTag("premium-nav-"+item.id).semantics{selected=active;contentDescription=item.label},
-                        colors=ButtonDefaults.textButtonColors(contentColor=if(active)PremiumChampagne else PremiumIvory),
-                        contentPadding=PaddingValues(horizontal=2.dp,vertical=5.dp)){
-                        Column(horizontalAlignment=Alignment.CenterHorizontally){
-                            PremiumIcon(item.icon,if(active)PremiumChampagne else PremiumIvory)
-                            Text(displayLabel,Modifier.testTag("premium-nav-label-"+item.id),style=MaterialTheme.typography.labelSmall,textAlign=TextAlign.Center,maxLines=1,softWrap=false)
+                val scale=LocalDensity.current.fontScale
+                // Keep all five destinations visible at ordinary font sizes on narrow phones.
+                // At enlarged font sizes use a genuinely scrollable row with generous measured widths.
+                val compact=maxWidth<260.dp||scale>1.1f
+                val rowModifier=if(compact) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    else Modifier.fillMaxWidth()
+                Row(rowModifier,horizontalArrangement=Arrangement.Start){
+                    premiumTabs.forEach{item->
+                        val displayLabel=if(item.id=="settings") "Ajustes" else item.label
+                        val active=when(item.id){"catalog"->route in setOf("catalog","inventory");"merchants"->route=="merchants";"reports"->route in setOf("reports","dashboard");else->route==item.id}
+                        val color=if(!enabled) PremiumIvory.copy(alpha=.55f) else if(active) PremiumChampagne else PremiumIvory
+                        val cell=if(compact) Modifier.width((110*scale.coerceAtLeast(1f)).dp) else Modifier.weight(1f)
+                        Column(cell.heightIn(min=56.dp)
+                            .clickable(enabled=enabled,role=Role.Button,onClick={navigate(item.id)})
+                            .testTag("premium-nav-"+item.id)
+                            .semantics{selected=active;contentDescription=item.label}
+                            .padding(horizontal=2.dp,vertical=6.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally,
+                            verticalArrangement=Arrangement.Center){
+                            PremiumIcon(item.icon,color)
+                            Spacer(Modifier.height(2.dp))
+                            Text(displayLabel,Modifier.fillMaxWidth().testTag("premium-nav-label-"+item.id),
+                                style=TextStyle(fontSize=10.sp,lineHeight=15.sp,letterSpacing=0.sp),
+                                color=color,textAlign=TextAlign.Center,maxLines=1,softWrap=false)
                         }
                     }
                 }
-            }
             }
         }
     }
