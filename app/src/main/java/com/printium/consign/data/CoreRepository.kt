@@ -363,6 +363,10 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
     suspend fun saveCountDraft(op:String,visitId:String,expectedDraftRevision:Long,expectedStockRevision:Long,changes:List<CountEdit>,tax:Long):OperationResult{
         val sorted=changes.sortedBy{it.productId}
         return perform(op,"COUNT_DRAFT",listOf(visitId,expectedDraftRevision.toString(),expectedStockRevision.toString(),tax.toString())+sorted.flatMap{listOf(it.productId,it.counted,it.sold,it.lost,it.damaged,it.returned,it.discount).map{v->v.toString()}}){
+            saveCountDraftInside(visitId,expectedDraftRevision,expectedStockRevision,sorted,tax)
+        }
+    }
+    private suspend fun saveCountDraftInside(visitId:String,expectedDraftRevision:Long,expectedStockRevision:Long,sorted:List<CountEdit>,tax:Long):String{
             val v=dao.visit(visitId)?:missing()
             if(v.status!="OPEN")reject(Failure.CLOSED_VISIT)
             val loc=dao.standLocation(v.standId)?:missing()
@@ -375,7 +379,73 @@ class CoreRepository(private val db: ConsignDatabase, private val clock: () -> L
                 dao.updateCount(CountDraftRules.apply(old,c,p.priceCents))
             }
             if(dao.updateDraft(visitId,expectedDraftRevision,Math.addExact(expectedDraftRevision,1L),tax)!=1)reject(Failure.STALE_REVISION)
-            visitId
+            return visitId
+    }
+    /** XML is only a proposal: all approved receipts and transfers share one atomic audit operation. */
+    internal suspend fun importInitialXml(r:XmlInitialRequest):OperationResult {
+        val op=try{XmlImportRules.operationId(r.importId,XmlInventoryMode.INITIAL_INVENTORY,r.standId)}
+            catch(_:IllegalArgumentException){return OperationResult.Rejected(Failure.INVALID_INPUT)}
+        val fields=listOf(r.importId,r.standId,r.standCode,r.centralRevision.toString(),r.standRevision.toString(),r.capacity.toString(),r.reason.trim())+
+            r.rows.sortedBy{it.draft.sku}.flatMap{l->catalogPayload(l.draft)+listOf(l.existingId.orEmpty(),l.expectedProductRevision.toString(),l.qty.toString(),l.source.name,l.quantityReviewed.toString(),l.priceReviewed.toString())}
+        return perform(op,"SPI_INITIAL",fields,r.reason.trim()){ref->
+            val rows=XmlImportRules.initialBatch(r.rows)
+            val why=TransferRules.reason(r.reason)
+            val s=dao.stand(r.standId)?:missing()
+            val m=dao.merchant(s.merchantId)?:missing()
+            require(s.active&&m.active&&s.normalizedCode==CatalogRules.sku(r.standCode))
+            if(s.capacity!=r.capacity)reject(Failure.STALE_REVISION)
+            val loc=dao.standLocation(s.id)?:missing()
+            if(dao.standOpenVisits(s.id)>0)reject(Failure.OPEN_VISIT)
+            require(dao.balances(loc.id).isEmpty())
+            TransferRules.revision(r.centralRevision,dao.revision(CENTRAL))
+            TransferRules.revision(r.standRevision,dao.revision(loc.id))
+            StandRules.checkCapacity(StandRules.total(rows.map{it.qty}),s.capacity)
+            val resolved=rows.mapIndexed{i,l->
+                val found=dao.productBySku(l.draft.sku)
+                if(l.existingId==null){
+                    if(found!=null)reject(Failure.DUPLICATE_CONFLICT)
+                    require(l.draft.active&&l.draft.costCents==null&&l.draft.reorderPointQty==null)
+                    Product(id("$ref:product:$i"),l.draft.sku,l.draft.name,l.draft.category,l.draft.variant,null,l.draft.priceCents,null)
+                }else{
+                    val p=found?:missing()
+                    if(p.id!=l.existingId||p.catalogRevision!=l.expectedProductRevision)reject(Failure.STALE_REVISION)
+                    require(p.active&&p.priceCents==l.draft.priceCents&&p.name==l.draft.name&&p.category==l.draft.category&&p.variant==l.draft.variant)
+                    if(l.source==XmlStockSource.EXISTING_CENTRAL)StockRules.debit(dao.balance(CENTRAL,p.id)?:0,l.qty)
+                    p
+                }
+            }
+            rows.zip(resolved).forEachIndexed{i,(l,p)->
+                if(l.existingId==null)dao.insertProduct(p)
+                if(l.source==XmlStockSource.DECLARED_PHYSICAL_RECEIPT)movement("$ref:receipt:$i",p.id,null,CENTRAL,l.qty,"ADJUST_IN",ref,why)
+            }
+            transferBatchInside(ref,CENTRAL,loc.id,dao.revision(CENTRAL),r.standRevision,
+                rows.zip(resolved).map{(l,p)->TransferLine(p.id,l.qty)},why)
+        }
+    }
+    /** Save only a reviewed visit draft; settlement remains the existing separate confirmation. */
+    internal suspend fun importCountXml(r:XmlCountRequest):OperationResult {
+        val op=try{XmlImportRules.operationId(r.importId,XmlInventoryMode.COUNT_REVIEW,r.standId,r.visitId)}
+            catch(_:IllegalArgumentException){return OperationResult.Rejected(Failure.INVALID_INPUT)}
+        val rows=r.rows.sortedBy{it.edit.productId}
+        val fields=listOf(r.importId,r.standId,r.visitId,r.draftRevision.toString(),r.stockRevision.toString(),r.reason.trim())+
+            rows.flatMap{l->val e=l.edit;listOf(e.productId,e.counted,e.sold,e.lost,e.damaged,e.returned,e.discount,l.expectedProductRevision,l.quantityReviewed).map{it.toString()}}
+        return perform(op,"SPI_COUNT",fields,r.reason.trim()){
+            TransferRules.reason(r.reason)
+            require(rows.size in 1..XmlImportRules.MAX_ROWS&&rows.map{it.edit.productId}.distinct().size==rows.size)
+            val v=dao.visit(r.visitId)?:missing()
+            require(v.standId==r.standId)
+            val s=dao.stand(r.standId)?:missing()
+            require(s.active&&(dao.merchant(s.merchantId)?:missing()).active)
+            val old=dao.counts(v.id).associateBy{it.productId}
+            rows.forEach{l->
+                require(l.quantityReviewed)
+                val p=dao.product(l.edit.productId)?:missing()
+                if(p.catalogRevision!=l.expectedProductRevision)reject(Failure.STALE_REVISION)
+                val row=old[p.id]?:missing()
+                require(l.edit.discount==row.draftDiscountCents)
+                XmlImportRules.classify(row.expectedQty,l.edit.counted,l.edit.sold,l.edit.lost,l.edit.damaged,l.edit.returned)
+            }
+            saveCountDraftInside(v.id,r.draftRevision,r.stockRevision,rows.map{it.edit},v.draftTaxCents)
         }
     }
     suspend fun confirmSettlement(op:String,visitId:String,fingerprint:String)=perform(op,"FINANCE_CLOSE",listOf(visitId,fingerprint)){ref->

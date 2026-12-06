@@ -12,3 +12,9 @@ data class XmlInventoryDocument(val importId:String,val mode:XmlInventoryMode,va
 data class XmlInitialLine(val draft:CatalogDraft,val existingId:String?,val expectedProductRevision:Long?,
     val qty:Long,val source:XmlStockSource,val quantityReviewed:Boolean,val priceReviewed:Boolean)
 data class XmlCountLine(val edit:CountEdit,val expectedProductRevision:Long,val quantityReviewed:Boolean)
+
+data class XmlInitialRequest(val importId:String,val standId:String,val standCode:String,
+    val centralRevision:Long,val standRevision:Long,val capacity:Long,
+    val rows:List<XmlInitialLine>,val reason:String)
+data class XmlCountRequest(val importId:String,val standId:String,val visitId:String,
+    val draftRevision:Long,val stockRevision:Long,val rows:List<XmlCountLine>,val reason:String)

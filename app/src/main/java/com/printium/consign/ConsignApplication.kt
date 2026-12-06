@@ -8,6 +8,7 @@ class ConsignApplication : Application() {
     private val db by lazy { DatabaseProvider.get(this) }
     val maintenance by lazy { MaintenanceCoordinator.forDatabase(db) }
     val repository by lazy { CoreRepository(db) }
+    val xmlImport by lazy { XmlImportReadRepository(db) }
     val catalog by lazy { CatalogReadRepository(db) }
     val operations by lazy { MerchantReadRepository(db) }
     val finance by lazy { FinanceReadRepository(db) }
