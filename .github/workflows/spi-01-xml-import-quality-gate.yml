@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 30 "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -e '.private == false and .visibility == "public"' >/dev/null
+          jq -e '.repository.private == false and .repository.full_name == "PrintiumStudio/Printiun-Consig"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
           git init --object-format=sha256 .
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 30 "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -e '.private == false and .visibility == "public"' >/dev/null
+          jq -e '.repository.private == false and .repository.full_name == "PrintiumStudio/Printiun-Consig"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
           git init --object-format=sha256 .
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
@@ -100,7 +100,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 30 "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -e '.private == false and .visibility == "public"' >/dev/null
+          jq -e '.repository.private == false and .repository.full_name == "PrintiumStudio/Printiun-Consig"' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
           git init --object-format=sha256 .
           git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
