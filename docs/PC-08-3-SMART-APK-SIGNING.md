@@ -1,0 +1,30 @@
+# PC-08.3 — Smart APK Signing
+Status: planejamento aprovado em princípio pelo proprietário em 2026-12-06; escopo exato de implementação abaixo requer confirmação conforme AGENTS.md. Não constitui autorização para publicar ou alterar dados do dispositivo.
+
+## Evidência e base
+- Branch isolada feature/pc-08-3-smart-apk-signing a partir de d2c671db3764814aa0a4fff4481bd0ce1bfb630f6133783c41824036539d509c (PC-08.2).
+- Run 47590071747: 228 JVM + 286 API26 + 286 API36 = 800 execuções aprovadas, 514 casos distintos. Preservar integralmente.
+- APK PC07 instalado pelo proprietário no Galaxy S26; tentativa de atualização PC08.2 relatada: INSTALL_FAILED_UPDATE_INCOMPATIBLE, assinaturas diferentes. Relato de testes físicos sem falha, contagem não verificada.
+- applicationId com.printium.consign, versionCode 2, versionName 1.0.0-rc.1. Workflow pc-07-release-candidate.yml é preflight-only. Não modificar o gate antigo.
+- AGENTS.md proíbe chaves/keystores/senhas no Git, logs ou CI. O plano inicial de GitHub Secrets é substituído por assinatura local sob custódia do proprietário; qualquer alteração dessa regra exigiria aprovação explícita e avaliação separada.
+
+## Contrato e escopo exato proposto (6 arquivos, sem novas dependências)
+1. app/build.gradle.kts: versionCode 3 e versionName 1.0.0-rc.2; sem alteração de applicationId, SDK, build types, dependências, DB ou permissões. Versões subsequentes devem subir monotonicamente.
+2. scripts/pc083-sign-local.ps1: assinatura local com Android SDK 36 apksigner e zipalign; validar APK unsigned e alinhamento, pedir senha via prompt do apksigner (não parâmetro textual, env ou log), entrada/saída separadas sem overwrite, verificar certificado SHA256 esperado fornecido pelo proprietário e package/version, calcular hash do arquivo final. Falhar fechado se faltar ferramenta, caminho, certificado, verificação, ou se APK já estiver assinado. Não criar chave automaticamente, não instalar, não publicar. Keytool utilizado pelo proprietário em terminal local para geração/inspeção de chave; sem secrets no chat. Certificado público pode ser registrado separadamente após conferência.
+3. scripts/verify-pc083.py: validar metadados de build/manifesto não secreto, package, versionCode superior ao baseline aprovado, SHA256 e formato de fingerprint; usar biblioteca padrão, não simular validação criptográfica; assinatura real verificada por apksigner, nunca confiar apenas em metadados autodeclarados.
+4. scripts/test_pc083.py: testes stdlib de contrato, falha fechada, hash alterado, package errado, versão igual/menor, fingerprint inválido e metadata malformada. Fixtures sintéticas.
+5. .github/workflows/pc-083-signing-quality-gate.yml: branch isolada, read-only, ações e ferramentas herdadas da PC08.2; executar 800 testes baseline, testes novos, lint, assemble release unsigned, validar manifesto e emitir evidência sem chave privada. Nenhum passo de assinatura definitiva, secrets ou publicação; artefato unsigned de teste somente conforme política existente, não release de produção. Teste de atualização com certificado descartável local ou fixture de CI somente se não violar AGENTS (preferir local); nenhuma chave definitiva no CI.
+6. docs/PC-08-3-SMART-APK-SIGNING.md: registrar implementação, checklist, hashes, evidências e pendências, instrução local de custódia e recuperação.
+
+## Segurança e migração
+- Não é possível atualizar a instalação atual com chave diferente sem lineage válido autorizado pela chave original. Não contornar verificação Android. Verificar certificado original e disponibilidade legítima da chave; não assumir recuperação.
+- Se chave original indisponível: exportar backup autenticado em local separado, validar restauração e fotos em ambiente descartável antes de qualquer ação destrutiva. Se não houver dados reais, proprietário pode optar por instalação limpa após consentimento específico. Não executar uninstall/clear automaticamente. Dados reais ficam fora do Git/CI.
+- Gerar chave permanente offline com keytool somente pelo proprietário, guardar backup protegido em dois locais independentes, senha separada e registrar fingerprint público; não compartilhar arquivo ou senha. Assinar localmente APK unsigned revisado; verificar certificado, hash final e versionCode; distribuir somente após autorização separada.
+- Atualização futura: mesma chave/package, versionCode crescente, backup, instalar via Android com consentimento, confirmar dados; PC09 deverá verificar metadata assinada, hash, identidade do certificado, monotonicidade, validade, TLS e resistência a replay. A chave de metadata é separada da chave APK.
+- Rollback de código por revert revisado em branch; no dispositivo correção forward assinada com versionCode maior, ou restauração previamente validada. Sem downgrade forçado, sem desabilitar segurança.
+- Sem novos serviços, custos, dependências, alteração de banco Room v3/14 tabelas, mudança de visibilidade, merge, deploy, Google Play ou publicação.
+
+## Homologação (10 critérios, todos pendentes para PC08.3)
+1. Escopo e diff exatos; 2. build/lint; 3. 800 execuções baseline; 4. novos testes contrato; 5. package e versão; 6. custódia e backup da chave; 7. assinatura real apksigner e hash final; 8. teste atualização com mesma chave e dados sintéticos preservados, rejeição chave diferente; 9. backup/restauração e revisão de segurança independente; 10. aceite físico S26/UX, evidência e aprovação do proprietário. Não declarar 10/10 antes dos 10.
+Casos propostos: S01 hash correto, S02 hash alterado, S03 package correto, S04 package divergente, S05 versionCode superior, S06 igual, S07 inferior, S08 fingerprint correto, S09 divergente, S10 metadata inválida, S11 ferramenta ausente, S12 APK já assinado, S13 senha inválida, S14 interrupção sem publicar, S15 mesmo certificado atualização preserva registros e fotos, S16 certificado diferente rejeitado sem perda, S17 restauração validada, S18 offline pós-atualização. Casos manuais não são contagem CI.
+Referências: PRINTIUM Engineering Excellence Standard, MIT/Harvard/Yale educacionais (sem certificação), NIST SSDF, OWASP MASVS, Android app signing e apksigner.
