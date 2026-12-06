@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "PREFLIGHT_CANDIDATES_NOT_APPROVED_RUNTIME_LOCK",
+  "status": "PREFLIGHT_BLOCKED_NOT_RUNTIME_LOCK",
   "base_commit": "a50eda01513db5dcfb35f2998558c505ed05c87d9831b21aa41714305db85e00",
   "runner": "ubuntu-24.04",
   "platform": "linux/amd64",
@@ -33,5 +33,25 @@
     "cache": false,
     "production": false
   },
-  "note": "Official manifest and scanner release asset digest recorded; actual pull, signed APT resolution, full transitive inventory and SBOM must be verified by preflight. No runtime dependency approval implied."
+  "note": "Official manifest and scanner release asset digest recorded; actual pull, signed APT resolution, full transitive inventory and SBOM must be verified by preflight. No runtime dependency approval implied.",
+  "observed": {
+    "run": 47709813479,
+    "job": 146272612933,
+    "commit": "1a5081fddebd32b9179f203cb4f5b165e020af709821ffba257d300f48cd859a",
+    "conclusion": "failure",
+    "base_image_verified": true,
+    "base_image_id": "sha256:5460c829cde1fdfeda7739cb11ab3368202f5a8e11767112f818355727bc4a48",
+    "apt_signed_update_success": true,
+    "packages": {
+      "postgresql-18": "18.6-0ubuntu0.26.04.1",
+      "postgresql-client-18": "18.6-0ubuntu0.26.04.1",
+      "php8.5-cli": "8.5.4-0ubuntu1.6",
+      "php8.5-fpm": "8.5.4-0ubuntu1.6",
+      "php8.5-pgsql": "8.5.4-0ubuntu1.6",
+      "ca-certificates": "20261130ubuntu0.26.04.1"
+    },
+    "blocked_exit_code": 42,
+    "reason": "Ubuntu signed indexes still provide PostgreSQL 18.6; no proven equivalent vendor backport. No package installation, scanner execution, SBOM, complete dependency inventory or 36-case lab run.",
+    "cleanup": "success"
+  }
 }
