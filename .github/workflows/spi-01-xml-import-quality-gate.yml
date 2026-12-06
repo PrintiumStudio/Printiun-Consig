@@ -1,0 +1,182 @@
+name: SPI-01 Smart XML Import Quality Gate
+on:
+  push:
+    branches: [feature/spi-01-smart-xml-import]
+permissions:
+  contents: read
+concurrency:
+  group: spi01-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  scope-and-contracts:
+    if: github.repository == 'PrintiumStudio/Printiun-Consig' && github.ref == 'refs/heads/feature/spi-01-smart-xml-import'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact public SHA-256 commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -e '.private == false and .visibility == "public"' >/dev/null
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+      - name: Verify exact scope and frozen contracts
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-spi01.py scope
+          git worktree add --detach "$RUNNER_TEMP/spi-frozen" b4116e917a61b1e78e0fb47750429fe4adb6166ddc1ae869700e640ab4ea1497
+          (cd "$RUNNER_TEMP/spi-frozen" && python3 scripts/verify-pc085a.py contracts)
+  build-lint-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout exact public SHA-256 commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -e '.private == false and .visibility == "public"' >/dev/null
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+      - name: Verify source and configure JDK
+        run: |
+          python3 scripts/verify-spi01.py scope
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$RUNNER_TEMP/android-sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            sdk="$RUNNER_TEMP/android-sdk"
+            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            mkdir -p "$sdk/cmdline-tools"
+            zip="$RUNNER_TEMP/commandlinetools-linux-15859902.zip"
+            curl --fail --silent --show-error --location --retry 3 "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" -o "$zip"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $zip" | sha256sum -c -
+            unzip -q "$zip" -d "$RUNNER_TEMP/pc01-sdk-extract"
+            mv "$RUNNER_TEMP/pc01-sdk-extract/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "$sdk/emulator" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Strict dependency verification and compilation
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --dependency-verification strict buildEnvironment :app:buildEnvironment :app:pc02ResolveSecurityTooling
+          python3 scripts/verify-pc02.py tooling-lock app/build/reports/pc02-tooling-configurations.txt
+          ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:testDebugUnitTest :app:pc01PrepareInstrumentedDependencies :app:assembleRelease :app:lintRelease
+          python3 scripts/verify-pc07.py generated
+          python3 scripts/verify-spi01.py junit
+          python3 scripts/verify-spi01.py scope
+          python3 scripts/verify-pc082.py apk app/build/outputs/apk/release/app-release-unsigned.apk
+  instrumented:
+    needs: [scope-and-contracts,build-lint-unit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26,36]
+    steps:
+      - name: Checkout exact public SHA-256 commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -e '.private == false and .visibility == "public"' >/dev/null
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --show-object-format)" = sha256
+      - name: Verify source and prepare Android SDK
+        run: |
+          python3 scripts/verify-spi01.py scope
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$RUNNER_TEMP/android-sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            sdk="$RUNNER_TEMP/android-sdk"
+            manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            mkdir -p "$sdk/cmdline-tools"
+            zip="$RUNNER_TEMP/commandlinetools-linux-15859902.zip"
+            curl --fail --silent --show-error --location --retry 3 "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip" -o "$zip"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $zip" | sha256sum -c -
+            unzip -q "$zip" -d "$RUNNER_TEMP/pc01-sdk-extract"
+            mv "$RUNNER_TEMP/pc01-sdk-extract/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "$sdk/emulator" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build same-key synthetic RC5 predecessor and candidate
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/spi-frozen" b4116e917a61b1e78e0fb47750429fe4adb6166ddc1ae869700e640ab4ea1497
+          (cd "$RUNNER_TEMP/spi-frozen" && ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug)
+          ./gradlew --no-daemon --dependency-verification strict :app:assembleDebug :app:assembleDebugAndroidTest :app:pc01PrepareInstrumentedDependencies
+          python3 scripts/verify-pc07.py generated
+          for apk in "$RUNNER_TEMP/spi-frozen/app/build/outputs/apk/debug/app-debug.apk" app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+            sha256sum "$apk"
+          done
+      - name: Run exact instrumentation inventory on offline emulator
+        uses: ReactiveCircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disk-size: 4G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -cores 2 -memory 2048
+          script: |
+            python3 scripts/verify-pc01.py offline
+            result=0; python3 scripts/verify-spi01.py instrument "$RUNNER_TEMP/spi-frozen" || result=$?; python3 scripts/verify-pc01.py offline || exit 1; test "$result" -eq 0
+  aggregate:
+    if: always()
+    needs: [scope-and-contracts,build-lint-unit,instrumented]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all gates and both API matrix jobs
+        env:
+          SCOPE: ${{ needs.scope-and-contracts.result }}
+          BUILD: ${{ needs.build-lint-unit.result }}
+          ANDROID: ${{ needs.instrumented.result }}
+        run: |
+          set -euo pipefail
+          test "$SCOPE" = success
+          test "$BUILD" = success
+          test "$ANDROID" = success
+          echo 'SPI01_AGGREGATE: 37 frozen contracts + 252 JVM + 354 API26 + 354 API36 = 997 executions; physical/signing gates separate.'

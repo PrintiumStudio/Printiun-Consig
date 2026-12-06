@@ -49,12 +49,12 @@ object XmlInventoryParser {
             override fun skippedEntity(name:String){throw SAXException("Entity not allowed")}
             override fun processingInstruction(target:String,data:String){throw SAXException("Processing instruction not allowed")}
             override fun startElement(uri:String,localName:String,qName:String,attributes:Attributes){
-                require(uri.isEmpty() && qName==localName)
+                require(uri.isEmpty() && (qName.isEmpty() || qName==localName))
                 depth++
                 require(depth<=2 && attributes.length<=12)
                 val a=linkedMapOf<String,String>()
                 for(i in 0 until attributes.length){
-                    require(attributes.getURI(i).isEmpty() && attributes.getQName(i)==attributes.getLocalName(i))
+                    require(attributes.getURI(i).isEmpty() && (attributes.getQName(i).isEmpty() || attributes.getQName(i)==attributes.getLocalName(i)))
                     require(a.put(attributes.getLocalName(i),attributes.getValue(i))==null)
                 }
                 if(depth==1){
