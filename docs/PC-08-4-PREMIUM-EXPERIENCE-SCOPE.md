@@ -91,3 +91,6 @@ Subetapas após autorização: A tokens e componentes; B Home/nav/KPIs; C telas 
 
 ## Registro de implementação parcial — 06/12/2026
 Proprietário autorizou revisão 1, 48 caminhos, e pediu avançar até onde possível. Checkpoints: tokens, componentes, ícones locais, Home, mapeamento KPI, navegação inferior, hub de configurações, filtros recolhíveis, entrada de restauração e integração MainActivity. Ainda não compilado: revisar layout, barras do sistema, estados, testes e integração de navegação; polimento individual das telas, versionamento rc.3 e CI 861 pendentes. Não é homologação nem APK de instalação. Não publicar, instalar, merge ou deploy.
+
+## Implementação rc.3 — 06/12/2026
+Código entregue para validação no escopo autorizado: Home em Compose, tokens compartilhados, ícones Canvas, 10 módulos, quatro KPIs com filtro real de sete dias, barra inferior responsiva, filtros de dashboard, atalhos operacionais e restauração segura. Telas internas receberam títulos/semântica, espaçamento e tema compartilhado; ainda requerem inspeção visual comparativa e eventual refinamento. Gradle somente versão rc.3/code4. 20 cenários instrumentados e 8 contratos Python adicionados; CI isolado com artefato unsigned e upgrade de rc.2. Meta 861 execuções não é resultado. Evidências pendentes de execução; não instalar, publicar, assinar em CI, merge ou deploy.
