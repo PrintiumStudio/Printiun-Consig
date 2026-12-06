@@ -13,8 +13,8 @@ import com.printium.consign.domain.*
     var target by remember(s.id){mutableStateOf<String?>(null)}
     var reason by remember{mutableStateOf("")}
     var returned by remember{mutableStateOf(false)}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)){
-        item{Text("Detalhe do acerto",style=MaterialTheme.typography.headlineSmall);Text(s.merchantNameSnapshot?:"Nome histórico indisponível");Text(s.standCodeSnapshot?:"Código histórico indisponível");Text(s.periodStart+" — "+s.periodEnd)
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp)){
+        item{PremiumSectionTitle("Detalhe do acerto");Text(s.merchantNameSnapshot?:"Nome histórico indisponível");Text(s.standCodeSnapshot?:"Código histórico indisponível");Text(s.periodStart+" — "+s.periodEnd)
             Text(FinanceRules.status(s.status,s.printiumDueCents,d.received));Text("Original a receber: "+ReceiptRules.money(s.printiumDueCents));Text("Recebido líquido: "+ReceiptRules.money(d.received));Text(if(d.balance<0)"Excesso: "+ReceiptRules.money(-d.balance) else "Saldo: "+ReceiptRules.money(d.balance));message?.let{Text(it)}
             Button(pay,enabled=s.status=="CLOSED"&&!busy){Text("Registrar pagamento")}
             Button(receipt,enabled=!busy){Text("Comprovante")}

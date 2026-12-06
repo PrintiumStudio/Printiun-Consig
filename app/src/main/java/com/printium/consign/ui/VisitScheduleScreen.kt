@@ -9,8 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable fun VisitScheduleScreen(state:OperationsState,select:(String)->Unit,back:()->Unit,next:()->Unit,previous:()->Unit){
-    Column(Modifier.fillMaxSize().padding(12.dp)){
-        Text("Agenda — próximos 14 dias",style=MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().padding(16.dp)){
+        PremiumSectionTitle("Agenda — próximos 14 dias")
         if(state.loading)CircularProgressIndicator()
         state.message?.let{Text(it)}
         if(!state.loading&&state.schedule.isEmpty())Text("Nenhuma visita planejada")

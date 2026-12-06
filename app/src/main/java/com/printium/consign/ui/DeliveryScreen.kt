@@ -20,8 +20,8 @@ import com.printium.consign.domain.*
     val p=state.preview
     val lines=quantities.mapNotNull{(id,q)->q.toLongOrNull()?.takeIf{it>0}?.let{TransferLine(id,it)}}.sortedBy{it.productId}
     val valid=p!=null&&p.from.id==from&&p.to.id==to&&lines.size in 1..100&&quantities.all{(id,q)->q.isBlank()||q.toLongOrNull()?.let{n->n in 1..1_000_000&&n<=((available[id]?:p.available.firstOrNull{it.productId==id})?.qty?:0)}==true}&&reason.isNotBlank()&&runCatching{p.capacity?.let{TransferRules.capacity(p.destinationQty,lines,it)};true}.getOrDefault(false)
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)){
-        item{Text("Entrega / devolução / transferência",style=MaterialTheme.typography.headlineSmall);Text("Origem: "+(state.options.firstOrNull{it.id==from}?.label?:from.ifBlank{"Selecione"}))}
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp)){
+        item{PremiumSectionTitle("Entrega / devolução / transferência");Text("Origem: "+(state.options.firstOrNull{it.id==from}?.label?:from.ifBlank{"Selecione"}))}
         items(state.options.size){i->val o=state.options[i];TextButton({from=o.id;confirm=false}){Text("Origem: "+o.label)}}
         item{Row{TextButton({optionsPage(maxOf(0,state.optionsPage-1))},enabled=state.optionsPage>0){Text("Locais anteriores")};TextButton({optionsPage(state.optionsPage+1)},enabled=state.options.size==100){Text("Mais locais")}};Text("Destino: "+(state.options.firstOrNull{it.id==to}?.label?:to.ifBlank{"Selecione"}))}
         items(state.options.size){i->val o=state.options[i];TextButton({to=o.id;confirm=false},enabled=o.id!=from){Text("Destino: "+o.label)}}

@@ -20,7 +20,7 @@ import com.printium.consign.domain.*
     var excessConfirmed by remember{mutableStateOf(false)}
     val cents=runCatching{CatalogRules.parseUsd(amount)}.getOrNull()
     val excess=cents!=null&&cents>d.balance
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)){
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)){
         Text("Registrar pagamento manual");Text("Saldo: "+ReceiptRules.money(d.balance))
         OutlinedTextField(amount,{amount=it;excessConfirmed=false},label={Text("Valor USD")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.testTag("payment-amount"))
         Box{TextButton({expanded=true}){Text("Método: "+method)};DropdownMenu(expanded,{expanded=false}){FinanceRules.methods.sorted().forEach{m->DropdownMenuItem(text={Text(m)},onClick={method=m;expanded=false})}}}

@@ -12,8 +12,8 @@ import com.printium.consign.domain.*
 @Composable fun SettlementReviewScreen(p:SettlementPreview,busy:Boolean,message:String?,confirm:()->Unit,back:()->Unit){
     var dialog by remember(p.fingerprint){mutableStateOf(false)}
     val t=p.totals
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("review-list")){
-        item{Text("Revisar acerto",style=MaterialTheme.typography.headlineSmall);Text(p.draft.merchant.name+" / "+p.draft.stand.normalizedCode);Text(p.draft.visit.periodStart+" — "+p.draft.visit.periodEnd)}
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("review-list")){
+        item{PremiumSectionTitle("Revisar acerto");Text(p.draft.merchant.name+" / "+p.draft.stand.normalizedCode);Text(p.draft.visit.periodStart+" — "+p.draft.visit.periodEnd)}
         items(p.draft.rows,key={it.count.productId}){r->Text(r.product.skuNormalized+" | Vendidas "+r.count.soldQty+" | Unit. "+ReceiptRules.money(r.product.priceCents)+" | Desconto "+ReceiptRules.money(r.count.draftDiscountCents))}
         item{
             Text("Bruto: "+ReceiptRules.money(t.gross));Text("Descontos: "+ReceiptRules.money(t.discounts));Text("Líquido: "+ReceiptRules.money(t.net));Text("Imposto separado: "+ReceiptRules.money(t.tax))

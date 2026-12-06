@@ -12,8 +12,8 @@ import com.printium.consign.domain.*
 @Composable fun SettlementListScreen(state:FinanceState,filter:(FinanceFilter)->Unit,select:(String)->Unit,discard:()->Unit,back:()->Unit){
     var start by remember(state.filter.start){mutableStateOf(state.filter.start)}
     var end by remember(state.filter.end){mutableStateOf(state.filter.end)}
-    Column(Modifier.fillMaxSize().padding(12.dp)){
-        Text("Acertos semanais",style=MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().padding(16.dp)){
+        PremiumSectionTitle("Acertos semanais")
         OutlinedTextField(state.filter.query,{filter(state.filter.copy(query=it,page=0))},label={Text("Buscar comércio ou expositor")},modifier=Modifier.fillMaxWidth().testTag("finance-search"))
         var expanded by remember{mutableStateOf(false)}
         Box{TextButton({expanded=true}){Text("Status: "+state.filter.status)}

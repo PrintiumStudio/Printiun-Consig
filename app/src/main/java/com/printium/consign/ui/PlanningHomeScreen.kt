@@ -10,8 +10,8 @@ import com.printium.consign.domain.*
 
 @Composable fun PlanningHomeScreen(s:PlanningState,rank:()->Unit,select:(String)->Unit,production:()->Unit,history:()->Unit,page:(Int)->Unit,discard:()->Unit,back:()->Unit){
     var discardConfirm by remember{mutableStateOf(false)}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)){
-        item{Text("Planejamento inteligente",style=MaterialTheme.typography.headlineSmall);Text("Sugestões locais. Nenhuma movimentação automática.");s.message?.let{Text(it)}
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp)){
+        item{PremiumSectionTitle("Planejamento inteligente");Text("Sugestões locais. Nenhuma movimentação automática.");s.message?.let{Text(it)}
             if(s.pending!=null)TextButton({discardConfirm=true},enabled=!s.busy){Text("Resolver intenção pendente")}
             Button(rank,enabled=!s.busy){Text("Ranking de vendas")}
             Button(production,enabled=!s.busy){Text("Planejar / registrar produção")}

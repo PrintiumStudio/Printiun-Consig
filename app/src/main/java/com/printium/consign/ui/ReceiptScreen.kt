@@ -13,8 +13,8 @@ import com.printium.consign.domain.*
 
 @Composable fun ReceiptScreen(r:ReceiptSnapshot,busy:Boolean,message:String?,save:(Uri)->Unit,back:()->Unit){
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->uri?.let(save)}
-    Column(Modifier.fillMaxSize().padding(12.dp)){
-        Text("Comprovante / Receipt",style=MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().padding(16.dp)){
+        PremiumSectionTitle("Comprovante / Receipt")
         Text("Escolha o destino do PDF. Fora do aplicativo, o arquivo não fica protegido pelo sandbox.")
         message?.let{Text(it)}
         Button({launcher.launch(ReceiptRules.filename(r))},enabled=!busy){Text("Salvar PDF")}
