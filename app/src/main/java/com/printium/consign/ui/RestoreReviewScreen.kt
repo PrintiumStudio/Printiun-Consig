@@ -16,9 +16,9 @@ import com.printium.consign.domain.*
     var password by remember(r.backupId){mutableStateOf("")};var confirm by remember(r.backupId){mutableStateOf("")}
     var phrase by remember(r.backupId){mutableStateOf("")};var dialog by remember{mutableStateOf(false)}
     val create=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){u->if(u!=null&&password==confirm&&password.length in 12..128){val p=password.toCharArray();password="";confirm="";safety(u,p)}}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("restore-list")){
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("restore-list")){
         item{
-            Text("Revisão da restauração",style=MaterialTheme.typography.headlineSmall);Text("ID: "+r.backupId);Text("Criado: "+ReceiptRules.date(r.createdAt))
+            PremiumSectionTitle("Revisão da restauração");Text("ID: "+r.backupId);Text("Criado: "+ReceiptRules.date(r.createdAt))
             Text("Substituição integral. Registros posteriores poderão ser perdidos. Não é mesclagem.")
             for((table,n) in r.currentCounts){Text("$table: $n → "+(r.incomingCounts[table]?:0))}
             for((table,d) in r.differences){Text("$table: +${d.added} / −${d.removed} / alterados ${d.changed} / iguais ${d.unchanged}")}

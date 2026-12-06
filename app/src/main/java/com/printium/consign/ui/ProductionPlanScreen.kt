@@ -20,7 +20,7 @@ import com.printium.consign.domain.*
     fun estimate(l:ProductionNeed):ProductionEstimate?=runCatching{ProductionRules.estimates(l.produce,minutes[l.productId]?.takeIf{it.isNotBlank()}?.toLong(),grams[l.productId]?.takeIf{it.isNotBlank()}?.let{java.math.BigDecimal(it.replace(",","." )).movePointRight(1).longValueExact()})}.getOrNull()
     var horizon by remember{mutableStateOf("7")};var buffer by remember{mutableStateOf("20")};var reason by remember{mutableStateOf("")}
     var query by remember{mutableStateOf("")};var error by remember{mutableStateOf(false)}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("production-list")){
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("production-list")){
         item{Text("Planejamento de produção");Text("Sugestões não reservam estoque nem iniciam impressão. Registre apenas peças prontas.");s.message?.let{Text(it)};if(error)Text("Confira os valores.")
             OutlinedTextField(horizon,{horizon=it},label={Text("Horizonte em dias")});OutlinedTextField(buffer,{buffer=it},label={Text("Segurança (%)")})
         }

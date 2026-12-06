@@ -23,7 +23,7 @@ import com.printium.consign.domain.*
     var error by remember{mutableStateOf(false)}
     val enabled=!s.busy&&!s.loading&&!snap.open&&snap.stand.active&&snap.merchant.active
     val dirty=horizon!=s.horizon.toString()||buffer!=s.buffer.toString()||targets.filterValues{it.isNotBlank()}!=s.targets.mapValues{it.value.toString()}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("replenish-list")){
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("replenish-list")){
         item{Text("Reposição — "+snap.stand.normalizedCode);Text("Ocupação ${snap.occupied}/${snap.stand.capacity} | Vagas ${snap.stand.capacity-snap.occupied}");Text(snap.window.start+" — "+snap.window.end)
             if(snap.open)Text("Visita aberta — movimentações bloqueadas")
             OutlinedTextField(horizon,{horizon=it},label={Text("Horizonte em dias (1–28)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))

@@ -11,7 +11,7 @@ import com.printium.consign.domain.*
 
 @Composable fun PlanningReviewScreen(p:PlanPreview,busy:Boolean,message:String?,confirm:()->Unit,reload:()->Unit,back:()->Unit){
     var dialog by remember(p.fingerprint){mutableStateOf(false)}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("planning-review-list")){
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("planning-review-list")){
         item{Text("Revisar "+when(p.request.kind){"REPLENISH"->"reposição";"ROTATION"->"rotação";else->"produção concluída"})
             Text("Central "+if(p.request.standId.isNotEmpty())"↔ expositor "+p.request.standId else "(produção)")
             if(p.capacity!=null)Text("Ocupação: ${p.occupied} → ${p.after} / ${p.capacity}")

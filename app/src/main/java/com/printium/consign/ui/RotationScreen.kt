@@ -17,7 +17,7 @@ import com.printium.consign.domain.*
     val returns=remember(snap.stand.id){mutableStateMapOf<String,String>()};val deliveries=remember(snap.stand.id){mutableStateMapOf<String,String>()}
     var reason by remember{mutableStateOf("")};var query by remember{mutableStateOf("")};var error by remember{mutableStateOf(false)}
     val enabled=!snap.open&&snap.stand.active&&snap.merchant.active&&!s.loading&&!s.busy
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("rotation-list")){
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("rotation-list")){
         item{Text("Rotação — "+snap.stand.normalizedCode);Text("Retirar e substituir fisicamente; não é venda.");Text("Ocupação ${snap.occupied}/${snap.stand.capacity}")
             if(snap.open)Text("Visita aberta — bloqueado");s.message?.let{Text(it)};if(error)Text("Confira as quantidades.")
             Text("Candidatos à retirada")

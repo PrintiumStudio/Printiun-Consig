@@ -14,8 +14,8 @@ import com.printium.consign.domain.*
     var kind by remember{mutableStateOf("EXECUTIVE")}
     var start by remember(f){mutableStateOf(f.window.start)};var end by remember(f){mutableStateOf(f.window.end)}
     var merchant by remember(f){mutableStateOf(f.merchantId)};var stand by remember(f){mutableStateOf(f.standId)};var category by remember{mutableStateOf("")}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)){
-        Text("Relatórios",style=MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)){
+        PremiumSectionTitle("Relatórios")
         ReportRules.kinds.forEach{k->Row{RadioButton(kind==k,{kind=k});Text(when(k){"EXECUTIVE"->"Resumo executivo";"SALES"->"Vendas";"RANKING"->"Ranking";"SETTLEMENTS"->"Acertos";"CASH"->"Caixa";"STOCK"->"Estoque";"MOVEMENTS"->"Movimentações";else->"Comércio — perfil público"})}}
         OutlinedTextField(start,{start=it},label={Text("Início")});OutlinedTextField(end,{end=it},label={Text("Fim")})
         OutlinedTextField(merchant,{merchant=it},label={Text("ID comércio")},modifier=Modifier.testTag("report-merchant"))

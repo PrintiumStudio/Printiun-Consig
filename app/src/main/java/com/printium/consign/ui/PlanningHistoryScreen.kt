@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 import com.printium.consign.domain.*
 
 @Composable fun PlanningHistoryScreen(s:PlanningState,detail:(String)->Unit,page:(Int)->Unit,back:()->Unit){
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)){
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp)){
         item{Text("Histórico de planejamento");Text("Somente movimentações confirmadas");s.message?.let{Text(it)};if(s.history.isEmpty()&&!s.loading)Text("Nenhum registro")}
         items(s.history,key={it.id}){h->TextButton({detail(h.resultRef)}){Text(h.action+" | "+ReceiptRules.date(h.timestamp)+"\n"+h.resultRef+"\n"+h.reason)}}
         item{Row{TextButton({page(s.historyPage-1)},enabled=s.historyPage>0){Text("Anterior")};TextButton({page(s.historyPage+1)},enabled=s.history.size==50){Text("Próxima")}};Text("Movimentos da referência selecionada — nomes atuais")}

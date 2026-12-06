@@ -19,8 +19,8 @@ import com.printium.consign.domain.*
     var includeToday by remember{mutableStateOf(false)}
     var merchant by remember(f){mutableStateOf(f.merchantId)}
     var stand by remember(f){mutableStateOf(f.standId)}
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp).testTag("rank-list")){
-        item{Text("Ranking de vendas",style=MaterialTheme.typography.headlineSmall)
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp).testTag("rank-list")){
+        item{PremiumSectionTitle("Ranking de vendas")
             Text("Vendas confirmadas por fim do período semanal. Receita líquida de descontos, antes de comissão e imposto.")
             Row{listOf(28,56,84).forEach{d->TextButton({preset(d,includeToday)}){Text("${d}d")}}}
             Row{Checkbox(includeToday,{includeToday=it});Text("Incluir hoje (parcial)")}

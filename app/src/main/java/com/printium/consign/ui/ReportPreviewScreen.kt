@@ -15,7 +15,7 @@ import com.printium.consign.domain.*
     val pdf=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){it?.let{u->save(u,"pdf")}}
     val csv=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")){it?.let{u->save(u,"csv")}}
     var page by remember(r.digest){mutableIntStateOf(0)}
-    Column(Modifier.fillMaxSize().padding(12.dp)){
+    Column(Modifier.fillMaxSize().padding(16.dp)){
         Text("Prévia — "+r.kind);Text("${r.rows.size} registros | "+r.digest.take(16));Text("Arquivos legíveis fora do sandbox. Escolha um destino de confiança.")
         message?.let{Text(it)}
         Row{Button({pdf.launch(CsvRules.filename(r,"pdf"))},enabled=!busy){Text("PDF")};Spacer(Modifier.width(8.dp));Button({csv.launch(CsvRules.filename(r,"csv"))},enabled=!busy){Text("CSV")}}
