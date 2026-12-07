@@ -88,6 +88,34 @@ Preservar package, certificado permanente, versionCode crescente, Room/dados/his
 
 Único caminho autorizado: `docs/PC-RC5-OFFLINE-FINAL-GATE.md`, branch `docs/pc-rc5-offline-final-gate` criada a partir do baseline. Nenhum código, dependência, teste, manifesto, workflow, chave ou dado alterado; nenhum merge, instalação, VPS, deployment ou publicação de APK. Sincronização documental SentinelX `sxc_E8S0XYR9`. A decisão de release não é abrangida por esta autorização.
 
+## 8. Security Remediation & Final Evidence Gate — adendo 2026-12-07
+
+Parecer de Revisão de Segurança CONSIGNIUM RC.5 recebido do proprietário, datado de 07/12/2026: CONDICIONADO (provisório). O parecer examinou o gate documental e a página do CI, sem acesso a fonte, manifesto, APK ou logs. É uma revisão documental complementar, não certificação MASVS, nem revisão independente integral do código. O proprietário autorizou a auditoria e consolidação documental, não a liberação ou mudança de código. Não reproduzir o PDF nem publicar dados privados.
+
+### Confronto técnico com o baseline congelado
+
+Reabertos AGENTS.md, BackupCrypto.kt, BackupRules.kt, BackupCryptoTest.kt, BackupStorage.kt, BackupRepository.kt, BackupArchive.kt (trecho), Money.kt, SettlementRules.kt, DatabaseProvider.kt, ReceiptPdfWriter.kt, AndroidManifest.xml e pc083-sign-local.ps1 no commit exato da seção 1; árvore recursiva não truncada. Reconsultados cinco jobs e logs validate/aggregate do run original, que confirmam sucesso, 941 execuções e mensagem OSV histórica de cobertura não exaustiva. Não foram executados novos testes. Esta revisão técnica direcionada não é avaliação independente.
+
+| Questão do parecer | Verificação e disposição |
+|---|---|
+| Unicidade de nonce GCM | BackupCrypto.kt: SecureRandom gera salt 16 B e prefixo 8 B a cada exportação; nonce de 12 B = prefixo + contador int crescente por frame, inclusive FINAL; chave derivada de salt e senha. Frames de 1 MiB e arquivo limitado a 512 MiB, contador com addExact; verificação da ordem e AAD. Não encontrada reutilização por frame no fluxo inspecionado; risco probabilístico de colisão entre arquivos não é garantia absoluta. Testes PC06U41–U50 cobrem vetor, múltiplos frames, aleatoriedade do cabeçalho, senha errada, adulteração, sequência, truncamento e limites. Não é prova independente nem teste novo. |
+| Ciclo de vida e temporários | PBEKeySpec.clearPassword, key/buffers preenchidos com zero em finally, staging privado noBackupFilesDir e limpeza em finally e startup. Há plaintext temporário, exclusão lógica não equivale a sanitização física; strings/objetos e falhas de provedor não têm garantia de wipe. Manter revisão independente de crash, baixo espaço e ciclo de vida. |
+| Restauração | BackupRepository revalida origem e backup de segurança distintos, digests e snapshot atual; valida staging, journal durável, transação Room, fingerprint posterior e recuperação. BackupStorage reabre e verifica tamanho/hash. CI sintético comprovado historicamente; relatório físico separado preenchido ainda não apresentado. |
+| Financeiro USD | Money.kt usa Long em centavos, operações exatas e comissão em pontos-base com arredondamento half-up para valores não negativos; saldo Printium = base menos comissão, preservando a soma. SettlementRules calcula líquido após desconto, imposto separado e comissão sobre líquido. Exemplo sintético: 3 x $5 = $15, parceiro 30% $4,50 e Printium $10,50. Não substitui comparação física antes/depois. |
+| Armazenamento e exportações | DatabaseProvider usa Room sem cifra adicional própria e migrações explícitas, sem fallback destrutivo no builder. Manifesto fonte allowBackup=false, usesCleartextTraffic=false, sem INTERNET declarada. Confirmar proteção Android, patches e acesso individual. ReceiptPdfWriter copia o PDF sem reabrir/hash da saída; PDF/CSV externos em claro. Mitigar com armazenamento protegido e conferência manual; correção futura somente com escopo autorizado. |
+| Assinatura | Script local exige hash unsigned esperado, keystore fora do repo, verificação do certificado esperado, identidade, alinhamento e hash de saída; não solicita senha no comando. Transcrições anteriores registram igualdade dos hashes assinado/instalado e certificado permanente, não acesso independente aos bytes. Recibo de linhagem unsigned→signed e custódia/recuperabilidade da chave ainda pendentes de documentação. |
+| Atualizações | Room 1→2→3 explícitas, PCBACK01 valida schema atual. Antes de qualquer nova versão: testar migração/backup legado, assinatura mesma, versionCode crescente e backup recuperável; não prometer compatibilidade futura ou downgrade. |
+
+### Bloqueadores e ação de encerramento
+
+1. Relatório sanitizado de ambiente separado com dados fictícios preenchidos: ambiente e versão, dois recibos de verificação (IDs/digests), 14 contagens antes/depois, estoque, financeiro, contagem e digests de fotos, reinício offline. Usar ambiente descartável, nunca substituir o S26. A imagem de backup vazio e o aceite 7/7 não comprovam isso.
+2. Declaração operacional com evidências não sensíveis: bloqueio seguro, atualização de segurança, proteção do armazenamento Android, cópias independentes protegidas, política de exportação local. Não divulgar PIN, senha, backup ou dados de clientes.
+3. Custódia permanente: duas cópias protegidas da keystore em meios separados, procedimento de recuperação testado sem mudar assinatura, recibo sanitizado de linhagem do APK quando disponível. Nunca transmitir chave privada ou senha.
+4. Revisão independente por revisor qualificado com acesso ao baseline, logs, testes e APK, escopo/achados/evidências/disposição documentados. Fornecer links desta seção e das seções 1–7; o parecer atual não preenche o formulário.
+5. Decisão explícita de release somente depois de fechar bloqueadores e registrar disposição das limitações PC07 (SAF, desempenho, relatórios, acessibilidade, recuperação assistida). Autorização de auditoria e checklist marcado não equivalem a release.
+
+**Status:** auditoria técnica direcionada complementada; parecer documental condicionado; liberação comercial offline BLOQUEADA. Sem alterações de fonte, dependências, testes, workflow, APK, assinatura, S26, banco, VPS ou deployment. Sem merge, sem nova versão, sem nova execução CI. Preservar 941 execuções e 14 tabelas.
+
 ## Fontes
 
 - [Baseline RC.5](https://github.com/PrintiumStudio/Printiun-Consig/tree/b4116e917a61b1e78e0fb47750429fe4adb6166ddc1ae869700e640ab4ea1497)
